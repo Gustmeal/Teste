@@ -124,21 +124,43 @@
 <script>
 let dadosCalendario = null;
 
+// URLs geradas pelo Flask (não ficam fixas no JS)
+const URL_FERIAS_CALENDARIO = "{{ url_for('teletrabalho.ferias_calendario', mes_referencia='__MES__') }}";
+const URL_FERIAS_SALVAR = "{{ url_for('teletrabalho.salvar_ferias') }}";
+const URL_FERIAS_EXCLUIR = "{{ url_for('teletrabalho.excluir_ferias', id=0) }}";
+
+/**
+ * Lê a resposta do servidor com segurança: se vier HTML (login expirado,
+ * página de erro etc.) mostra uma mensagem clara em vez de "Unexpected token '<'".
+ */
+function lerRespostaJson(r) {
+    if (r.redirected && r.url.indexOf('/login') !== -1) {
+        return Promise.reject(new Error('Sua sessão expirou. Faça login novamente.'));
+    }
+    const tipo = r.headers.get('content-type') || '';
+    if (tipo.indexOf('application/json') === -1) {
+        return Promise.reject(new Error('O servidor retornou uma resposta inesperada (HTTP ' + r.status + '). Atualize a página e tente novamente.'));
+    }
+    return r.json();
+}
+
 function carregarCalendario() {
     const mesRef = document.getElementById('selectMes').value;
 
-    fetch(`/teletrabalho/ferias/calendario/${mesRef}`)
-        .then(r => r.json())
+    fetch(URL_FERIAS_CALENDARIO.replace('__MES__', mesRef), {
+        headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+    })
+        .then(lerRespostaJson)
         .then(data => {
             if (data.sucesso) {
                 dadosCalendario = data;
                 renderizarCalendario(data);
                 document.getElementById('containerCalendario').style.display = 'block';
             } else {
-                alert('Erro: ' + data.erro);
+                alert('Erro: ' + (data.erro || 'Não foi possível carregar o calendário.'));
             }
         })
-        .catch(e => alert('Erro: ' + e));
+        .catch(e => alert('Erro: ' + e.message));
 }
 
 function renderizarCalendario(data) {
@@ -201,39 +223,44 @@ function salvarFerias() {
         return;
     }
 
-    fetch('/teletrabalho/ferias/salvar', {
+    fetch(URL_FERIAS_SALVAR, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json'
+        },
         body: JSON.stringify({datas, mes_referencia: mesRef})
     })
-    .then(r => r.json())
+    .then(lerRespostaJson)
     .then(data => {
         if (data.sucesso) {
             alert(data.mensagem);
             location.reload();
         } else {
-            alert('Erro: ' + data.erro);
+            alert('Erro: ' + (data.erro || 'Não foi possível salvar as férias.'));
         }
     })
-    .catch(e => alert('Erro: ' + e));
+    .catch(e => alert('Erro: ' + e.message));
 }
 
 function excluirFerias(id) {
     if (!confirm('Remover este dia de férias?')) return;
 
-    fetch(`/teletrabalho/ferias/excluir/${id}`, {
-        method: 'POST'
+    fetch(URL_FERIAS_EXCLUIR.replace(/\/0$/, '/' + id), {
+        method: 'POST',
+        headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
     })
-    .then(r => r.json())
+    .then(lerRespostaJson)
     .then(data => {
         if (data.sucesso) {
             alert(data.mensagem);
             location.reload();
         } else {
-            alert('Erro: ' + data.erro);
+            alert('Erro: ' + (data.erro || 'Não foi possível remover as férias.'));
         }
     })
-    .catch(e => alert('Erro: ' + e));
+    .catch(e => alert('Erro: ' + e.message));
 }
 </script>
 {% endblock %}

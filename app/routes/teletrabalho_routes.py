@@ -2366,6 +2366,33 @@ def mover_pessoa():
         return jsonify({'erro': f'Erro: {str(e)}'}), 500
 
 
+def _eh_requisicao_ajax_ferias():
+    """Identifica as chamadas AJAX das telas de férias (usuário e gestor)."""
+    caminho = request.path or ''
+    return '/teletrabalho/ferias/' in caminho or '/teletrabalho/admin/marcar-ferias/' in caminho
+
+
+@teletrabalho_bp.errorhandler(Exception)
+def _tratar_erro_teletrabalho(erro):
+    """
+    Garante que as chamadas AJAX de férias SEMPRE recebam JSON, mesmo quando
+    o Flask gera uma página HTML de erro (404, 405, 500...). Para as demais
+    páginas do teletrabalho o comportamento padrão do Flask é mantido.
+    """
+    from werkzeug.exceptions import HTTPException
+
+    if _eh_requisicao_ajax_ferias():
+        db.session.rollback()
+        status = erro.code if isinstance(erro, HTTPException) and erro.code else 500
+        print(f"[ERRO] teletrabalho férias ({request.path}): {str(erro)}")
+        return jsonify({'sucesso': False, 'erro': f'Erro ao processar a solicitação: {str(erro)}'}), status
+
+    if isinstance(erro, HTTPException):
+        return erro
+    # Demais páginas: devolve o erro ao Flask (comportamento padrão de antes)
+    raise erro
+
+
 @teletrabalho_bp.route('/ferias')
 @login_required
 def marcar_ferias():
@@ -2452,13 +2479,15 @@ def ferias_calendario(mes_referencia):
                 'dia': data_atual.day,
                 'eh_util': eh_util,
                 'feriado': feriado.DS_FERIADO if feriado else None,
-                'ja_marcado': data_str in datas_ferias,
-                'tem_teletrabalho': data_str in datas_teletrabalho
+                # Mesmas chaves usadas pelo front (marcar_ferias.html)
+                'ja_marcado_ferias': data_str in datas_ferias,
+                'ja_marcado_teletrabalho': data_str in datas_teletrabalho
             })
 
             data_atual += timedelta(days=1)
 
         return jsonify({
+            'sucesso': True,
             'dias': dias,
             'primeiro_dia_grid': primeiro_dia_grid
         })
