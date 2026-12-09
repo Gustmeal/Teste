@@ -347,8 +347,10 @@ function visualizarAreaAdmin() {
     const tipo = selectedOption.getAttribute('data-tipo');
     const mes = mesSelect.value;
 
-    // Redireciona para calendário com filtros
-    window.location.href = `/teletrabalho/calendario/${mes}?area=${encodeURIComponent(area)}&tipo_area=${tipo}`;
+    // A tela de calendário é a do próprio usuário; para ver outra área
+    // o admin vai para a Visualização Geral, que aceita área e mês.
+    window.location.href = "{{ url_for('teletrabalho.visualizacao_geral') }}"
+        + `?mes_ref=${encodeURIComponent(mes)}&area=${encodeURIComponent(area)}`;
 }
 
 // Adiciona efeito de loading nos cards de período

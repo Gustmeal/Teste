@@ -444,6 +444,22 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
 <script>
+// URLs geradas pelo Flask
+const URL_MOVER_PESSOA = "{{ url_for('teletrabalho.mover_pessoa') }}";
+const URL_CANCELAR = "{{ url_for('teletrabalho.cancelar', id=0) }}";
+
+// Lê a resposta do servidor com segurança (evita "Unexpected token '<'" quando vem HTML)
+function lerRespostaJson(r) {
+    if (r.redirected && r.url.indexOf('/login') !== -1) {
+        return Promise.reject(new Error('Sua sessão expirou. Faça login novamente.'));
+    }
+    const tipo = r.headers.get('content-type') || '';
+    if (tipo.indexOf('application/json') === -1) {
+        return Promise.reject(new Error('O servidor retornou uma resposta inesperada (HTTP ' + r.status + '). Atualize a página e tente novamente.'));
+    }
+    return r.json();
+}
+const HEADERS_AJAX = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'};
 // Inicializar tooltips
 document.addEventListener('DOMContentLoaded', function() {
     const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
@@ -539,17 +555,15 @@ function moverPessoa(teletrabalhoId, dataNova) {
 
     mostrarToast('⏳ Movendo...', 'info');
 
-    fetch('/teletrabalho/mover-pessoa', {
+    fetch(URL_MOVER_PESSOA, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
+        headers: Object.assign({'Content-Type': 'application/json'}, HEADERS_AJAX),
         body: JSON.stringify({
             teletrabalho_id: teletrabalhoId,
             data_nova: dataNova
         })
     })
-    .then(response => response.json())
+    .then(lerRespostaJson)
     .then(data => {
         if (data.sucesso) {
             mostrarToast(`✅ Pessoa movida para ${dataNovaBr}`, 'success');
@@ -559,7 +573,7 @@ function moverPessoa(teletrabalhoId, dataNova) {
         }
     })
     .catch(error => {
-        mostrarToast('❌ Erro ao mover: ' + error, 'danger');
+        mostrarToast('❌ Erro ao mover: ' + error.message, 'danger');
     });
 }
 
@@ -573,22 +587,21 @@ function removerPessoa(teletrabalhoId, nomeCompleto, dia) {
 
     mostrarToast('⏳ Removendo...', 'info');
 
-    fetch(`/teletrabalho/cancelar/${teletrabalhoId}`, {
+    fetch(URL_CANCELAR.replace(/\/0$/, '/' + teletrabalhoId), {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        }
+        headers: HEADERS_AJAX
     })
-    .then(response => {
-        if (response.ok) {
+    .then(lerRespostaJson)
+    .then(data => {
+        if (data.sucesso) {
             mostrarToast(`✅ ${nomeCompleto} removido`, 'success');
             setTimeout(() => location.reload(), 1000);
         } else {
-            mostrarToast('❌ Erro ao remover', 'danger');
+            mostrarToast('❌ ' + (data.erro || 'Erro ao remover'), 'danger');
         }
     })
     .catch(error => {
-        mostrarToast('❌ Erro: ' + error, 'danger');
+        mostrarToast('❌ Erro: ' + error.message, 'danger');
     });
 }
 

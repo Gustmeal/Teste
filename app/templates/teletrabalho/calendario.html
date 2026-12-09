@@ -43,7 +43,7 @@
                 </div>
                 <div class="col-md-3">
                     <h6>Seus Dias Marcados</h6>
-                    <p class="mb-0 fw-bold">{{ meus_dias|length }}/6</p>
+                    <p class="mb-0 fw-bold">{{ meus_dias|length }}/{{ limite_dias_mes }}</p>
                 </div>
             </div>
         </div>
@@ -164,6 +164,14 @@
                                     Por: {{ dia.bloqueado_por }}
                                 </small>
                                 {% endif %}
+                            </div>
+
+                            {% elif dia.ferias %}
+                            <!-- Dia de férias do próprio usuário: não pode marcar teletrabalho -->
+                            <div class="dia-badge">
+                                <span class="badge bg-warning text-dark">
+                                    <i class="fas fa-umbrella-beach me-1"></i>Férias
+                                </span>
                             </div>
 
                             {% elif dia.feriado %}

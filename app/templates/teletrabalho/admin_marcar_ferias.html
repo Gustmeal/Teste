@@ -112,6 +112,22 @@
 </style>
 
 <script>
+// URLs geradas pelo Flask
+const URL_ADMIN_FERIAS_CALENDARIO = "{{ url_for('teletrabalho.admin_ferias_calendario', usuario_id=0, mes_referencia='__MES__') }}";
+const URL_ADMIN_FERIAS_SALVAR = "{{ url_for('teletrabalho.admin_salvar_ferias') }}";
+
+// Lê a resposta do servidor com segurança (evita "Unexpected token '<'" quando vem HTML)
+function lerRespostaJson(r) {
+    if (r.redirected && r.url.indexOf('/login') !== -1) {
+        return Promise.reject(new Error('Sua sessão expirou. Faça login novamente.'));
+    }
+    const tipo = r.headers.get('content-type') || '';
+    if (tipo.indexOf('application/json') === -1) {
+        return Promise.reject(new Error('O servidor retornou uma resposta inesperada (HTTP ' + r.status + '). Atualize a página e tente novamente.'));
+    }
+    return r.json();
+}
+const HEADERS_AJAX = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'};
 let dadosCalendario = null;
 let usuarioIdAtual = null;
 
@@ -135,8 +151,8 @@ function carregarCalendario() {
     document.getElementById('infoCargo').textContent = option.getAttribute('data-cargo');
     document.getElementById('infoUsuario').style.display = 'block';
 
-    fetch(`/teletrabalho/admin/marcar-ferias/calendario/${usuarioId}/${mesRef}`)
-        .then(r => r.json())
+    fetch(URL_ADMIN_FERIAS_CALENDARIO.replace('/0/__MES__', '/' + usuarioId + '/' + mesRef), {headers: HEADERS_AJAX})
+        .then(lerRespostaJson)
         .then(data => {
             if (data.sucesso) {
                 dadosCalendario = data;
@@ -217,15 +233,15 @@ function salvarFerias() {
         return;
     }
 
-    fetch('/teletrabalho/admin/marcar-ferias/salvar', {
+    fetch(URL_ADMIN_FERIAS_SALVAR, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: Object.assign({'Content-Type': 'application/json'}, HEADERS_AJAX),
         body: JSON.stringify({
             usuario_id: usuarioIdAtual,
             datas: datas
         })
     })
-    .then(r => r.json())
+    .then(lerRespostaJson)
     .then(data => {
         if (data.sucesso) {
             alert(data.mensagem);
@@ -234,7 +250,7 @@ function salvarFerias() {
             alert('Erro: ' + data.erro);
         }
     })
-    .catch(e => alert('Erro: ' + e));
+    .catch(e => alert('Erro: ' + e.message));
 }
 </script>
 {% endblock %}

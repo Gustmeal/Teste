@@ -169,6 +169,21 @@
 </style>
 
 <script>
+// URL gerada pelo Flask
+const URL_ADMIN_CALENDARIO = "{{ url_for('teletrabalho.admin_obter_calendario', usuario_id=0, mes_referencia='__MES__') }}";
+
+// Lê a resposta do servidor com segurança (evita "Unexpected token '<'" quando vem HTML)
+function lerRespostaJson(r) {
+    if (r.redirected && r.url.indexOf('/login') !== -1) {
+        return Promise.reject(new Error('Sua sessão expirou. Faça login novamente.'));
+    }
+    const tipo = r.headers.get('content-type') || '';
+    if (tipo.indexOf('application/json') === -1) {
+        return Promise.reject(new Error('O servidor retornou uma resposta inesperada (HTTP ' + r.status + '). Atualize a página e tente novamente.'));
+    }
+    return r.json();
+}
+const HEADERS_AJAX = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'};
 let dadosCalendario = null;
 
 function carregarCalendario() {
@@ -183,9 +198,17 @@ function carregarCalendario() {
     document.getElementById('calendarioGrid').innerHTML = '<div class="text-center p-5"><i class="fas fa-spinner fa-spin fa-3x"></i></div>';
     document.getElementById('containerCalendario').style.display = 'block';
 
-    fetch(`/teletrabalho/admin/obter_calendario/${usuarioId}/${mesRef}`)
-        .then(response => response.json())
+    const url = URL_ADMIN_CALENDARIO
+        .replace('/0/__MES__', '/' + usuarioId + '/' + mesRef);
+
+    fetch(url, {headers: HEADERS_AJAX})
+        .then(lerRespostaJson)
         .then(data => {
+            if (!data.sucesso) {
+                alert('Erro: ' + (data.erro || 'Não foi possível carregar o calendário.'));
+                document.getElementById('containerCalendario').style.display = 'none';
+                return;
+            }
             dadosCalendario = data;
             renderizarCalendario(data);
 
@@ -195,12 +218,12 @@ function carregarCalendario() {
             const selectUsuario = document.getElementById('selectUsuario');
             const cargo = selectUsuario.options[selectUsuario.selectedIndex].getAttribute('data-cargo');
             document.getElementById('infoCargo').textContent = cargo;
-            document.getElementById('infoDiasMarcados').textContent = `${data.dias_marcados}/6`;
+            document.getElementById('infoDiasMarcados').textContent = `${data.dias_marcados}/${data.limite_dias_mes}`;
             document.getElementById('infoLimite').textContent = `${data.limite} pessoas`;
             document.getElementById('infoUsuario').style.display = 'block';
         })
         .catch(error => {
-            alert('Erro ao carregar: ' + error);
+            alert('Erro ao carregar: ' + error.message);
             document.getElementById('containerCalendario').style.display = 'none';
         });
 }

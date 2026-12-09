@@ -62,24 +62,61 @@ class Teletrabalho(db.Model):
 
     @staticmethod
     def contar_dias_mes(usuario_id, mes_referencia):
-        """Conta quantos dias de teletrabalho o usuário já tem no mês"""
+        """
+        Conta quantos dias de TELETRABALHO o usuário já tem no mês.
+        Férias NÃO entram na conta (não consomem o limite mensal).
+        """
         return Teletrabalho.query.filter(
             Teletrabalho.USUARIO_ID == usuario_id,
             Teletrabalho.MES_REFERENCIA == mes_referencia,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).count()
 
     @staticmethod
     def contar_pessoas_dia(data, area, tipo_area):
-        """Conta quantas pessoas já estão em teletrabalho naquele dia naquela área"""
+        """
+        Conta quantas pessoas estão em TELETRABALHO naquele dia naquela área.
+        Quem está de férias NÃO ocupa vaga do limite diário.
+        """
         return Teletrabalho.query.filter(
             Teletrabalho.DATA_TELETRABALHO == data,
             Teletrabalho.AREA == area,
             Teletrabalho.TIPO_AREA == tipo_area,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).count()
+
+    @staticmethod
+    def datas_ferias_usuario(usuario_id, datas):
+        """Retorna (ordenadas) as datas da lista em que o usuário está de férias."""
+        if not datas:
+            return []
+        registros = Teletrabalho.query.filter(
+            Teletrabalho.USUARIO_ID == usuario_id,
+            Teletrabalho.DATA_TELETRABALHO.in_(list(datas)),
+            Teletrabalho.TIPO_MARCACAO == 'FERIAS',
+            Teletrabalho.DELETED_AT.is_(None)
+        ).all()
+        return sorted(set(r.DATA_TELETRABALHO for r in registros))
+
+    @staticmethod
+    def datas_teletrabalho_usuario(usuario_id, datas, excluir_ids=None):
+        """Retorna (ordenadas) as datas da lista em que o usuário JÁ tem teletrabalho."""
+        if not datas:
+            return []
+        query = Teletrabalho.query.filter(
+            Teletrabalho.USUARIO_ID == usuario_id,
+            Teletrabalho.DATA_TELETRABALHO.in_(list(datas)),
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
+            Teletrabalho.STATUS == 'APROVADO',
+            Teletrabalho.DELETED_AT.is_(None)
+        )
+        if excluir_ids:
+            query = query.filter(~Teletrabalho.ID.in_(excluir_ids))
+        return sorted(set(r.DATA_TELETRABALHO for r in query.all()))
 
     @staticmethod
     def validar_tres_consecutivos(usuario_id, datas_novas, mes_referencia, excluir_ids=None):
@@ -88,8 +125,10 @@ class Teletrabalho(db.Model):
 
         REGRA:
         - Os dias do mês precisam estar agrupados em até 2 blocos.
-        - Cada bloco = exatamente 3 dias úteis consecutivos na MESMA semana ISO
-          (ex.: SEG-TER-QUA, TER-QUA-QUI ou QUA-QUI-SEX).
+        - Cada bloco = ATÉ 3 dias úteis consecutivos na MESMA semana ISO
+          (ex.: SEG-TER-QUA, TER-QUA-QUI ou QUA-QUI-SEX). Blocos menores são
+          aceitos porque o sorteio pode gerar 1 ou 2 dias quando falta vaga.
+        - Não pode ser combinado com o modo CINCO_DIAS_CORRIDOS no mesmo mês.
         - Se houver 2 blocos, eles precisam estar em semanas ISO diferentes.
         - Total máximo no mês: 6 dias (2 blocos x 3).
 
@@ -108,6 +147,23 @@ class Teletrabalho(db.Model):
 
         if excluir_ids is None:
             excluir_ids = []
+
+        # Não pode misturar com o modo "5 dias corridos" no mesmo mês
+        query_cinco = Teletrabalho.query.filter(
+            Teletrabalho.USUARIO_ID == usuario_id,
+            Teletrabalho.MES_REFERENCIA == mes_referencia,
+            Teletrabalho.TIPO_PERIODO == 'CINCO_DIAS_CORRIDOS',
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
+            Teletrabalho.STATUS == 'APROVADO',
+            Teletrabalho.DELETED_AT.is_(None)
+        )
+        if excluir_ids:
+            query_cinco = query_cinco.filter(~Teletrabalho.ID.in_(excluir_ids))
+        if query_cinco.count() > 0:
+            return False, (
+                "Este mês já está no modo '5 dias corridos'. Não é possível "
+                "misturar com blocos de 3 dias consecutivos."
+            )
 
         # Buscar dias já marcados como TRES_CONSECUTIVOS no mês
         query = Teletrabalho.query.filter(
@@ -149,11 +205,11 @@ class Teletrabalho(db.Model):
                 f"(em semanas diferentes). Foram detectadas {len(blocos_por_semana)} semanas."
             )
 
-        # Cada bloco deve ter exatamente 3 dias úteis consecutivos
+        # Cada bloco pode ter no máximo 3 dias úteis consecutivos
         for (ano_iso, semana_iso), dias in blocos_por_semana.items():
             if len(dias) > 3:
                 return False, (
-                    f"Cada bloco deve ter exatamente 3 dias úteis consecutivos. "
+                    f"Cada bloco pode ter no máximo 3 dias úteis consecutivos. "
                     f"Semana {semana_iso}/{ano_iso}: {len(dias)} dia(s) marcado(s)."
                 )
 
@@ -167,7 +223,7 @@ class Teletrabalho(db.Model):
                 gap_uteis = 0
                 d = d1 + timedelta(days=1)
                 while d < d2:
-                    if Feriado.eh_dia_util(d):
+                    if Calendario.eh_dia_util(d):
                         gap_uteis += 1
                     d += timedelta(days=1)
 
@@ -203,7 +259,7 @@ class Teletrabalho(db.Model):
             gap_uteis = 0
             d = d1 + timedelta(days=1)
             while d < d2:
-                if Feriado.eh_dia_util(d):
+                if Calendario.eh_dia_util(d):
                     gap_uteis += 1
                 d += timedelta(days=1)
 
@@ -229,19 +285,6 @@ class Teletrabalho(db.Model):
             )
 
         return True, "OK"
-
-
-    @staticmethod
-    def contar_pessoas_dia_sem_bloqueio(data, area, tipo_area):
-        """Conta pessoas em teletrabalho (excluindo bloqueios e férias)"""
-        return Teletrabalho.query.filter(
-            Teletrabalho.DATA_TELETRABALHO == data,
-            Teletrabalho.AREA == area,
-            Teletrabalho.TIPO_AREA == tipo_area,
-            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
-            Teletrabalho.STATUS == 'APROVADO',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).count()
 
 
 class Feriado(db.Model):
@@ -411,6 +454,57 @@ class Calendario(db.Model):
             }
 
         return info
+
+def montar_info_dias_mes(ano, mes):
+    """
+    Monta, com apenas 2 consultas, a situação de TODOS os dias do mês:
+      {date: {'eh_util': bool, 'feriado': str|None}}
+
+    - Dia útil: PAR_TB020_CALENDARIO (fonte oficial). Se a data não existir
+      na tabela, cai no fallback de fim de semana + AUX_TB003_FERIADOS.
+    - Texto do feriado: AUX_TB003_FERIADOS; se o dia não é útil, é dia de semana
+      e não tem feriado cadastrado, mostra 'Ponto Facultativo / Não Útil'.
+    """
+    import calendar as _calendar
+    from datetime import date as _date, timedelta as _timedelta
+
+    info_calendario = Calendario.carregar_info_mes(ano, mes)
+
+    feriados = Feriado.query.filter(
+        Feriado.ANO == ano,
+        Feriado.MES == mes,
+        db.or_(
+            Feriado.SG_UF == 'DF',
+            Feriado.SG_UF.is_(None),
+            Feriado.SG_UF == ''
+        )
+    ).all()
+    nomes_feriados = {}
+    for f in feriados:
+        try:
+            nomes_feriados[_date(ano, mes, int(f.DIA))] = f.DS_FERIADO
+        except ValueError:
+            continue
+
+    resultado = {}
+    dia = _date(ano, mes, 1)
+    ultimo = _date(ano, mes, _calendar.monthrange(ano, mes)[1])
+    while dia <= ultimo:
+        registro = info_calendario.get(dia)
+        if registro is not None:
+            eh_util = registro['eh_util']
+        else:
+            eh_util = dia.weekday() < 5 and dia not in nomes_feriados
+
+        feriado_texto = nomes_feriados.get(dia)
+        if not feriado_texto and not eh_util and dia.weekday() < 5:
+            feriado_texto = 'Ponto Facultativo / Não Útil'
+
+        resultado[dia] = {'eh_util': eh_util, 'feriado': feriado_texto}
+        dia += _timedelta(days=1)
+
+    return resultado
+
 
 class BloqueioDia(db.Model):
     """Model para bloqueio de dias de teletrabalho"""

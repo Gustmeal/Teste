@@ -18,10 +18,22 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from reportlab.lib.units import inch
 from app.models.teletrabalho import Teletrabalho, ConfigAreaTeletrabalho, Feriado, BloqueioDia, Calendario
+from app.models.teletrabalho import montar_info_dias_mes
 
 
 
 teletrabalho_bp = Blueprint('teletrabalho', __name__, url_prefix='/teletrabalho')
+
+# Regra de negócio: máximo de dias de teletrabalho por pessoa no mês
+# (2 blocos de 3 dias consecutivos ou 5 dias corridos)
+LIMITE_DIAS_MES = 6
+
+# Primeiro mês em que o sistema de teletrabalho passou a funcionar
+ANO_INICIO_TELETRABALHO = 2025
+MES_INICIO_TELETRABALHO = 10
+
+MESES_PT = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 
 
 
@@ -65,6 +77,73 @@ def pode_ver_todas_areas(usuario):
     """Verifica se o usuário pode ver todas as áreas (admin ou moderador não-gerente)"""
     nivel = verificar_nivel_acesso_teletrabalho(usuario)
     return nivel in ['admin', 'moderador']
+
+
+def eh_admin_ou_moderador_perfil(usuario):
+    """Perfil do portal admin/moderador (independe do cargo de gerente)."""
+    return (usuario.PERFIL or '').lower() in ('admin', 'moderador')
+
+
+def eh_dia_util(data):
+    """Dia útil pela fonte oficial (PAR_TB020_CALENDARIO, com fallback em feriados)."""
+    return Calendario.eh_dia_util(data)
+
+
+def motivo_dia_nao_util(data):
+    """Texto amigável explicando por que a data não é útil."""
+    feriado = Feriado.obter_feriado(data)
+    if feriado:
+        return feriado.DS_FERIADO
+    if data.weekday() >= 5:
+        return 'fim de semana'
+    return 'ponto facultativo / dia não útil'
+
+
+def area_do_usuario(usuario):
+    """Superintendência do empregado vinculado ao usuário (ou None)."""
+    if usuario and usuario.empregado and usuario.empregado.sgSuperintendencia:
+        return usuario.empregado.sgSuperintendencia
+    return None
+
+
+def gerente_pode_acessar_area(usuario_logado, area_alvo):
+    """
+    Gerente só mexe na própria área. Admin/moderador (não gerente) em qualquer área.
+    Retorna (permitido, mensagem_erro).
+    """
+    nivel = verificar_nivel_acesso_teletrabalho(usuario_logado)
+    if nivel in ('admin', 'moderador'):
+        return True, None
+    if nivel == 'gerente':
+        area_gerente = area_do_usuario(usuario_logado)
+        if not area_gerente:
+            return False, 'Gerente sem vínculo de empregado/área.'
+        if area_alvo != area_gerente:
+            return False, 'Você só pode gerenciar pessoas da sua área.'
+        return True, None
+    return False, 'Sem permissão.'
+
+
+def resolver_area_consulta(usuario, area_solicitada):
+    """
+    Define qual área o usuário pode CONSULTAR/EXPORTAR:
+    - admin/moderador: a área pedida (ou a própria, se não pediu)
+    - gerente e usuário comum: sempre a própria área (ignora o parâmetro)
+    """
+    if pode_ver_todas_areas(usuario):
+        return area_solicitada or area_do_usuario(usuario)
+    return area_do_usuario(usuario)
+
+
+def mes_referencia_valido(mes_referencia):
+    """Valida o formato AAAAMM."""
+    if not mes_referencia or len(mes_referencia) != 6 or not mes_referencia.isdigit():
+        return False
+    return 1 <= int(mes_referencia[4:]) <= 12
+
+
+def nome_mes_extenso(ano, mes, separador=' de '):
+    return f"{MESES_PT[mes - 1]}{separador}{ano}"
 
 def calcular_limite_area(area, tipo_area, percentual=30.0):
     """
@@ -123,6 +202,7 @@ def calcular_resumo_pessoas(mes_ref, area, tipo_area):
             Teletrabalho.MES_REFERENCIA == mes_ref,
             Teletrabalho.AREA == area,
             Teletrabalho.TIPO_AREA == tipo_area,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).order_by(Usuario.NOME).all()
@@ -178,35 +258,37 @@ def obter_areas_disponiveis():
     return areas
 
 
-def gerar_opcoes_periodo():
-    """Gera opções de ano e mês para seleção (a partir de outubro/2025)"""
+def gerar_opcoes_periodo(meses_a_frente=12):
+    """
+    Gera as opções de mês (valor AAAAMM) desde o início do sistema
+    (outubro/2025) até 'meses_a_frente' meses depois do mês atual.
+    Não tem mais ano final fixo: acompanha a data de hoje.
+    """
     periodos = []
+    hoje = date.today()
 
-    # ✅ INÍCIO FIXO: Outubro de 2025
-    ano_inicio = 2025
-    mes_inicio = 10
+    total_meses_fim = hoje.year * 12 + (hoje.month - 1) + meses_a_frente
+    ano, mes = ANO_INICIO_TELETRABALHO, MES_INICIO_TELETRABALHO
 
-    # ✅ Gerar até 2 anos a frente (até 2027)
-    for ano in range(ano_inicio, ano_inicio + 3):  # 2025, 2026, 2027
-        # ✅ Se for 2025, começar do mês 10 (outubro)
-        # ✅ Se for 2026 ou 2027, começar do mês 1 (janeiro)
-        primeiro_mes = mes_inicio if ano == ano_inicio else 1
-
-        for mes in range(primeiro_mes, 13):
-            data = date(ano, mes, 1)
-            mes_ref = data.strftime('%Y%m')
-            meses_pt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-            nome_mes = f"{meses_pt[mes - 1]}/{ano}"
-
-            periodos.append({
-                'valor': mes_ref,
-                'nome': nome_mes,
-                'ano': ano,
-                'mes': mes
-            })
+    while ano * 12 + (mes - 1) <= total_meses_fim:
+        periodos.append({
+            'valor': f"{ano}{mes:02d}",
+            'nome': nome_mes_extenso(ano, mes, '/'),
+            'ano': ano,
+            'mes': mes
+        })
+        mes += 1
+        if mes > 12:
+            mes = 1
+            ano += 1
 
     return periodos
+
+
+def periodos_a_partir_do_mes_atual(quantidade=12):
+    """Mês atual + próximos meses (usado nos cards da tela inicial)."""
+    mes_atual = date.today().strftime('%Y%m')
+    return [p for p in gerar_opcoes_periodo() if p['valor'] >= mes_atual][:quantidade]
 
 
 
@@ -230,7 +312,7 @@ def index():
                                        total_pessoas=0,
                                        eh_gestor=True,
                                        areas=areas,
-                                       meses_disponiveis=periodos[:12],
+                                       meses_disponiveis=periodos_a_partir_do_mes_atual(),
                                        admin_sem_empregado=True)
 
             area = empregado.sgSuperintendencia
@@ -256,7 +338,7 @@ def index():
                                total_pessoas=total_pessoas,
                                eh_gestor=eh_gestor_ou_admin(usuario),
                                areas=areas,
-                               meses_disponiveis=periodos[:12],
+                               meses_disponiveis=periodos_a_partir_do_mes_atual(),
                                admin_sem_empregado=False)
 
     except Exception as e:
@@ -269,6 +351,10 @@ def index():
 def calendario(mes_referencia):
     """Calendário mensal de teletrabalho do usuário"""
     try:
+        if not mes_referencia_valido(mes_referencia):
+            flash('Mês de referência inválido.', 'warning')
+            return redirect(url_for('teletrabalho.index'))
+
         usuario = Usuario.query.get(current_user.id)
         empregado = usuario.empregado
 
@@ -283,21 +369,15 @@ def calendario(mes_referencia):
 
         ano = int(mes_referencia[:4])
         mes = int(mes_referencia[4:])
-
-        meses_pt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-        nome_mes = f"{meses_pt[mes - 1]} de {ano}"
+        nome_mes = nome_mes_extenso(ano, mes)
 
         primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
         primeiro_dia_grid = (primeiro_dia.weekday() + 1) % 7
 
-        # ====================================================================
-        # ✅ CORREÇÃO: CARREGAR DIAS ÚTEIS DA TABELA PAR_TB020_CALENDARIO
-        # ====================================================================
-        calendario_info = Calendario.carregar_info_mes(ano, mes)
+        # Dias úteis (PAR_TB020) + nomes de feriado em 2 consultas
+        info_dias = montar_info_dias_mes(ano, mes)
 
-        # Buscar teletrabalhos do mês nesta área
+        # Teletrabalhos do mês nesta área (férias não entram)
         teletrabalhos = Teletrabalho.query.filter(
             Teletrabalho.MES_REFERENCIA == mes_referencia,
             Teletrabalho.AREA == area,
@@ -307,71 +387,56 @@ def calendario(mes_referencia):
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
 
-        # Organizar teletrabalhos por dia
         dias_ocupados = {}
         for t in teletrabalhos:
             data_str = t.DATA_TELETRABALHO.strftime('%Y-%m-%d')
-            if data_str not in dias_ocupados:
-                dias_ocupados[data_str] = []
-            dias_ocupados[data_str].append({
+            dias_ocupados.setdefault(data_str, []).append({
                 'usuario': t.usuario.NOME if t.usuario else 'Desconhecido',
                 'id': t.ID
             })
 
-        # Buscar bloqueios do mês
-        bloqueios = BloqueioDia.listar_bloqueios_mes(mes_referencia, area, tipo_area)
+        # Bloqueios do mês
         dias_bloqueados = {}
-        for bloq in bloqueios:
-            data_str = bloq.DATA_BLOQUEIO.strftime('%Y-%m-%d')
-            dias_bloqueados[data_str] = {
+        for bloq in BloqueioDia.listar_bloqueios_mes(mes_referencia, area, tipo_area):
+            dias_bloqueados[bloq.DATA_BLOQUEIO.strftime('%Y-%m-%d')] = {
                 'motivo': bloq.MOTIVO,
                 'bloqueado_por': bloq.bloqueador.NOME if bloq.bloqueador else 'Gestor'
             }
 
-        # Montar estrutura de dias do calendário
+        # Férias do próprio usuário no mês (não pode marcar teletrabalho nesses dias)
+        minhas_ferias = set(
+            f.DATA_TELETRABALHO.strftime('%Y-%m-%d')
+            for f in Teletrabalho.query.filter(
+                Teletrabalho.USUARIO_ID == current_user.id,
+                Teletrabalho.MES_REFERENCIA == mes_referencia,
+                Teletrabalho.TIPO_MARCACAO == 'FERIAS',
+                Teletrabalho.DELETED_AT.is_(None)
+            ).all()
+        )
+
         dias_calendario = []
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
+        for data_atual in sorted(info_dias.keys()):
             data_str = data_atual.strftime('%Y-%m-%d')
-
-            # ✅ Verificar dia útil pela tabela PAR_TB020_CALENDARIO
-            info_dia = calendario_info.get(data_atual)
-            if info_dia is not None:
-                eh_util = info_dia['eh_util']
-            else:
-                eh_util = Feriado.eh_dia_util(data_atual)
-
-            # Buscar nome do feriado para exibição
-            feriado_obj = Feriado.obter_feriado(data_atual)
-
-            # ✅ Texto do feriado: se não é útil mas é dia de semana e sem feriado cadastrado
-            feriado_texto = None
-            if feriado_obj:
-                feriado_texto = feriado_obj.DS_FERIADO
-            elif not eh_util and data_atual.weekday() < 5:
-                feriado_texto = 'Ponto Facultativo / Não Útil'
-
+            info = info_dias[data_atual]
             qtd_pessoas = len(dias_ocupados.get(data_str, []))
-            bloqueio_info = dias_bloqueados.get(data_str, None)
+            bloqueio_info = dias_bloqueados.get(data_str)
 
             dias_calendario.append({
                 'data': data_str,
                 'dia': data_atual.day,
-                'eh_util': eh_util,
-                'feriado': feriado_texto,
+                'eh_util': info['eh_util'],
+                'feriado': info['feriado'],
                 'qtd_pessoas': qtd_pessoas,
                 'limite': limite,
                 'lotado': qtd_pessoas >= limite,
                 'pessoas': dias_ocupados.get(data_str, []),
                 'bloqueado': bloqueio_info is not None,
                 'motivo_bloqueio': bloqueio_info['motivo'] if bloqueio_info else None,
-                'bloqueado_por': bloqueio_info['bloqueado_por'] if bloqueio_info else None
+                'bloqueado_por': bloqueio_info['bloqueado_por'] if bloqueio_info else None,
+                'ferias': data_str in minhas_ferias
             })
 
-            data_atual += timedelta(days=1)
-
-        # Buscar dias que o usuário já marcou neste mês
+        # Dias que o usuário já marcou neste mês
         meus_dias = Teletrabalho.query.filter(
             Teletrabalho.USUARIO_ID == current_user.id,
             Teletrabalho.MES_REFERENCIA == mes_referencia,
@@ -379,10 +444,7 @@ def calendario(mes_referencia):
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
-
         meus_dias_datas = [d.DATA_TELETRABALHO.strftime('%Y-%m-%d') for d in meus_dias]
-
-        periodos = gerar_opcoes_periodo()
 
         return render_template('teletrabalho/calendario.html',
                                dias=dias_calendario,
@@ -393,22 +455,87 @@ def calendario(mes_referencia):
                                area=area,
                                tipo_area=tipo_area,
                                meus_dias=meus_dias_datas,
+                               limite_dias_mes=LIMITE_DIAS_MES,
                                eh_gestor=eh_gestor_ou_admin(usuario),
                                pode_solicitar=(empregado is not None),
                                primeiro_dia_grid=primeiro_dia_grid,
-                               periodos_disponiveis=periodos)
+                               periodos_disponiveis=gerar_opcoes_periodo())
 
     except Exception as e:
         flash(f'Erro ao carregar calendário: {str(e)}', 'danger')
         return redirect(url_for('teletrabalho.index'))
 
 
+def validar_datas_teletrabalho(usuario_id, datas, mes_referencia, tipo_periodo, area, tipo_area, limite):
+    """
+    Validação ÚNICA usada pelo usuário comum e pelo gestor ao cadastrar teletrabalho.
+    Retorna (True, None) se estiver tudo certo ou (False, mensagem).
+    """
+    if not datas:
+        return False, 'Selecione pelo menos um dia.'
+
+    if len(set(datas)) != len(datas):
+        return False, 'Há datas repetidas na seleção.'
+
+    # Todas as datas precisam ser do mês de referência
+    for d in datas:
+        if d.strftime('%Y%m') != mes_referencia:
+            return False, f'A data {d.strftime("%d/%m/%Y")} não pertence ao mês selecionado.'
+
+    if tipo_periodo not in ('TRES_CONSECUTIVOS', 'CINCO_DIAS_CORRIDOS'):
+        return False, 'Selecione um tipo de período válido (3 consecutivos ou 5 corridos).'
+
+    # Limite mensal (só conta teletrabalho, férias não)
+    qtd_dias_mes = Teletrabalho.contar_dias_mes(usuario_id, mes_referencia)
+    if qtd_dias_mes >= LIMITE_DIAS_MES:
+        return False, f'O limite de {LIMITE_DIAS_MES} dias de teletrabalho no mês já foi atingido.'
+    if len(datas) + qtd_dias_mes > LIMITE_DIAS_MES:
+        return False, f'Só é possível marcar mais {LIMITE_DIAS_MES - qtd_dias_mes} dia(s) neste mês.'
+
+    # Já marcado nesses dias?
+    ja_marcados = Teletrabalho.datas_teletrabalho_usuario(usuario_id, datas)
+    if ja_marcados:
+        return False, 'Já existe teletrabalho marcado em: ' + ', '.join(d.strftime('%d/%m/%Y') for d in ja_marcados)
+
+    # Conflito com férias
+    em_ferias = Teletrabalho.datas_ferias_usuario(usuario_id, datas)
+    if em_ferias:
+        return False, 'Há férias marcadas em: ' + ', '.join(d.strftime('%d/%m/%Y') for d in em_ferias)
+
+    # Regras do tipo de período
+    if tipo_periodo == 'CINCO_DIAS_CORRIDOS':
+        if len(datas) != 5:
+            return False, 'Para "5 dias corridos" selecione exatamente 5 dias.'
+        valido, msg = Teletrabalho.validar_cinco_dias_corridos(usuario_id, datas, mes_referencia)
+    else:
+        valido, msg = Teletrabalho.validar_tres_consecutivos(usuario_id, datas, mes_referencia)
+    if not valido:
+        return False, msg
+
+    # Validações por dia
+    for d in datas:
+        if not eh_dia_util(d):
+            return False, f'A data {d.strftime("%d/%m/%Y")} não é dia útil ({motivo_dia_nao_util(d)}).'
+
+        bloqueado, bloqueio = BloqueioDia.dia_esta_bloqueado(d, area, tipo_area)
+        if bloqueado:
+            motivo = bloqueio.MOTIVO if bloqueio and bloqueio.MOTIVO else 'bloqueado pelo gestor'
+            return False, f'A data {d.strftime("%d/%m/%Y")} está bloqueada: {motivo}'
+
+        qtd_atual = Teletrabalho.contar_pessoas_dia(d, area, tipo_area)
+        if qtd_atual >= limite:
+            return False, f'Data {d.strftime("%d/%m/%Y")}: limite de {limite} pessoas atingido.'
+
+    return True, None
 
 
 @teletrabalho_bp.route('/solicitar', methods=['POST'])
 @login_required
 def solicitar():
     """Solicita dias de teletrabalho (usuário comum)."""
+    mes_referencia = request.form.get('mes_referencia')
+    destino_erro = (url_for('teletrabalho.calendario', mes_referencia=mes_referencia)
+                    if mes_referencia_valido(mes_referencia) else url_for('teletrabalho.index'))
     try:
         usuario = Usuario.query.get(current_user.id)
         empregado = usuario.empregado
@@ -417,93 +544,29 @@ def solicitar():
             flash('Você precisa estar vinculado a um empregado para solicitar teletrabalho.', 'danger')
             return redirect(url_for('teletrabalho.index'))
 
+        if not mes_referencia_valido(mes_referencia):
+            flash('Mês de referência inválido.', 'warning')
+            return redirect(url_for('teletrabalho.index'))
+
         datas_str = request.form.getlist('datas[]')
-        mes_referencia = request.form.get('mes_referencia')
         tipo_periodo = request.form.get('tipo_periodo')
         observacao = request.form.get('observacao', '')
 
         area = empregado.sgSuperintendencia
         tipo_area = 'superintendencia'
-
-        # ====================================================================
-        # ✅ NOVAS REGRAS DE TELETRABALHO
-        # - TRES_CONSECUTIVOS: até 2 blocos de 3 dias consecutivos (máx 6 dias/mês)
-        # - CINCO_DIAS_CORRIDOS: 5 dias úteis seguidos, único marcação do mês
-        # - O limite mensal geral sobe para 6 dias (2 blocos x 3 = 6)
-        # ====================================================================
-        LIMITE_DIAS_MES = 6
-
-        limite, total_pessoas = calcular_limite_area(area, tipo_area)
-
-        qtd_dias_mes = Teletrabalho.contar_dias_mes(current_user.id, mes_referencia)
-
-        if qtd_dias_mes >= LIMITE_DIAS_MES:
-            flash(f'Você já atingiu o limite de {LIMITE_DIAS_MES} dias de teletrabalho neste mês.', 'warning')
-            return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-        if len(datas_str) + qtd_dias_mes > LIMITE_DIAS_MES:
-            flash(
-                f'Você só pode marcar mais {LIMITE_DIAS_MES - qtd_dias_mes} dia(s) neste mês.',
-                'warning'
-            )
-            return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-        # Validar tipo de período informado
-        if tipo_periodo not in ('TRES_CONSECUTIVOS', 'CINCO_DIAS_CORRIDOS'):
-            flash('Selecione um tipo de período válido (3 consecutivos ou 5 corridos).', 'warning')
-            return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
+        limite, _ = calcular_limite_area(area, tipo_area)
 
         datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in datas_str]
 
-        # Validação específica do tipo
-        if tipo_periodo == 'CINCO_DIAS_CORRIDOS':
-            if len(datas) != 5:
-                flash('Para "5 dias corridos" selecione exatamente 5 dias.', 'warning')
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
+        valido, msg = validar_datas_teletrabalho(
+            current_user.id, datas, mes_referencia, tipo_periodo, area, tipo_area, limite
+        )
+        if not valido:
+            flash(msg, 'warning')
+            return redirect(destino_erro)
 
-            valido, msg = Teletrabalho.validar_cinco_dias_corridos(
-                current_user.id, datas, mes_referencia
-            )
-            if not valido:
-                flash(msg, 'warning')
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-        elif tipo_periodo == 'TRES_CONSECUTIVOS':
-            valido, msg = Teletrabalho.validar_tres_consecutivos(
-                current_user.id, datas, mes_referencia
-            )
-            if not valido:
-                flash(msg, 'warning')
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-        # Validações de cada data selecionada
         for data in datas:
-            # 1. Dia útil
-            if not Feriado.eh_dia_util(data):
-                feriado = Feriado.obter_feriado(data)
-                motivo = feriado.DS_FERIADO if feriado else "fim de semana"
-                flash(f'A data {data.strftime("%d/%m/%Y")} não é dia útil ({motivo}).', 'warning')
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-            # 2. Dia bloqueado
-            bloqueado, bloqueio = BloqueioDia.dia_esta_bloqueado(data, area, tipo_area)
-            if bloqueado:
-                motivo_bloqueio = bloqueio.MOTIVO if bloqueio and bloqueio.MOTIVO else "bloqueado pelo gestor"
-                flash(f'A data {data.strftime("%d/%m/%Y")} está bloqueada: {motivo_bloqueio}', 'danger')
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-            # 3. Limite de pessoas no dia (30% da área)
-            qtd_atual = Teletrabalho.contar_pessoas_dia(data, area, tipo_area)
-            if qtd_atual >= limite:
-                flash(
-                    f'Data {data.strftime("%d/%m/%Y")}: limite de {limite} pessoas atingido.',
-                    'warning'
-                )
-                return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
-
-        # Salvar
-        for data in datas:
-            teletrabalho = Teletrabalho(
+            db.session.add(Teletrabalho(
                 USUARIO_ID=current_user.id,
                 DATA_TELETRABALHO=data,
                 MES_REFERENCIA=mes_referencia,
@@ -515,90 +578,100 @@ def solicitar():
                 OBSERVACAO=observacao,
                 APROVADO_POR=current_user.id,
                 APROVADO_EM=datetime.now()
-            )
-            db.session.add(teletrabalho)
-
-        registrar_log(
-            acao='criar',
-            entidade='teletrabalho',
-            entidade_id=0,
-            descricao=f'Solicitação de {len(datas)} dia(s) de teletrabalho - {tipo_periodo}'
-        )
+            ))
 
         db.session.commit()
+
+        try:
+            registrar_log(
+                acao='criar',
+                entidade='teletrabalho',
+                entidade_id=0,
+                descricao=f'Solicitação de {len(datas)} dia(s) de teletrabalho - {tipo_periodo} - '
+                          + ', '.join(d.strftime('%d/%m/%Y') for d in sorted(datas))
+            )
+        except Exception as log_error:
+            print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
+
         flash(f'{len(datas)} dia(s) de teletrabalho solicitado(s) com sucesso!', 'success')
         return redirect(url_for('teletrabalho.calendario', mes_referencia=mes_referencia))
 
     except Exception as e:
         db.session.rollback()
         flash(f'Erro ao solicitar teletrabalho: {str(e)}', 'danger')
-        return redirect(url_for('teletrabalho.index'))
+        return redirect(destino_erro)
+
+
+def _requisicao_quer_json():
+    """Chamadas via fetch (AJAX) recebem JSON; formulários normais recebem redirect."""
+    return (request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or request.is_json
+            or 'application/json' in (request.headers.get('Accept') or ''))
 
 
 @teletrabalho_bp.route('/cancelar/<int:id>', methods=['POST'])
 @login_required
 def cancelar(id):
-    """Cancela um dia de teletrabalho"""
+    """Cancela um dia de teletrabalho (responde JSON quando chamado via AJAX)"""
+    quer_json = _requisicao_quer_json()
+
+    def _responder(sucesso, mensagem, status=200):
+        if quer_json:
+            corpo = {'sucesso': True, 'mensagem': mensagem} if sucesso else {'sucesso': False, 'erro': mensagem}
+            return jsonify(corpo), status
+        flash(mensagem, 'success' if sucesso else 'danger')
+        return redirect(request.referrer or url_for('teletrabalho.index'))
+
     try:
-        teletrabalho = Teletrabalho.query.get_or_404(id)
+        teletrabalho = Teletrabalho.query.get(id)
+        if not teletrabalho or teletrabalho.DELETED_AT is not None:
+            return _responder(False, 'Registro não encontrado.', 404)
+
         usuario = Usuario.query.get(current_user.id)
+        eh_dono = teletrabalho.USUARIO_ID == current_user.id
 
-        # Verificar permissão
-        if teletrabalho.USUARIO_ID != current_user.id and not eh_gestor_ou_admin(usuario):
-            flash('Você não tem permissão para cancelar este teletrabalho.', 'danger')
-            return redirect(url_for('teletrabalho.index'))
+        if not eh_dono and not eh_gestor_ou_admin(usuario):
+            return _responder(False, 'Você não tem permissão para cancelar este teletrabalho.', 403)
 
-        # ✅ VALIDAÇÃO: Gerente só pode excluir da sua área
         nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario)
 
-        if nivel_acesso == 'gerente':
-            if not usuario.empregado:
-                flash('Usuário sem vínculo de empregado.', 'danger')
-                return redirect(url_for('teletrabalho.index'))
+        # Gerente só cancela da sua área (o próprio registro sempre pode)
+        if not eh_dono and nivel_acesso == 'gerente':
+            permitido, msg = gerente_pode_acessar_area(usuario, teletrabalho.AREA)
+            if not permitido:
+                return _responder(False, 'Você só pode cancelar teletrabalhos da sua área.', 403)
 
-            area_gerente = usuario.empregado.sgSuperintendencia
-
-            if teletrabalho.AREA != area_gerente:
-                flash('Você só pode cancelar teletrabalhos da sua área.', 'danger')
-                return redirect(url_for('teletrabalho.index'))
-
-        # Guardar informações para o log
         data_cancelada = teletrabalho.DATA_TELETRABALHO
         usuario_nome = teletrabalho.usuario.NOME if teletrabalho.usuario else 'Usuário desconhecido'
+        tipo = 'férias' if teletrabalho.TIPO_MARCACAO == 'FERIAS' else 'teletrabalho'
 
-        # ✅ SOFT DELETE
+        # Soft delete
         teletrabalho.DELETED_AT = datetime.utcnow()
-
-        # ✅ COMMIT PRIMEIRO (antes do log)
         db.session.commit()
 
-        # ✅ LOG DEPOIS DO COMMIT (para evitar rollback)
         try:
             registrar_log(
                 acao='excluir',
                 entidade='teletrabalho',
                 entidade_id=id,
-                descricao=f'{nivel_acesso.upper()} cancelou teletrabalho de {usuario_nome} em {data_cancelada.strftime("%d/%m/%Y")}'
+                descricao=f'{nivel_acesso.upper()} cancelou {tipo} de {usuario_nome} em {data_cancelada.strftime("%d/%m/%Y")}'
             )
         except Exception as log_error:
-            # Se falhar o log, não importa - o dado já foi salvo
             print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
 
-        flash('Teletrabalho cancelado com sucesso!', 'success')
+        return _responder(True, f'{tipo.capitalize()} cancelado com sucesso!')
 
     except Exception as e:
         db.session.rollback()
-        flash(f'Erro ao cancelar teletrabalho: {str(e)}', 'danger')
-
-    return redirect(request.referrer or url_for('teletrabalho.index'))
+        return _responder(False, f'Erro ao cancelar teletrabalho: {str(e)}', 500)
 
 
 @teletrabalho_bp.route('/relatorio')
 @login_required
 def relatorio():
-    """Relatório de teletrabalho (apenas admin)"""
+    """Relatório de teletrabalho (admin e moderador)"""
     try:
-        if current_user.perfil != 'admin':
+        if not eh_admin_ou_moderador_perfil(Usuario.query.get(current_user.id)):
             flash('Você não tem permissão para acessar esta página.', 'danger')
             return redirect(url_for('teletrabalho.index'))
 
@@ -628,7 +701,12 @@ def relatorio():
         periodos = gerar_opcoes_periodo()
 
         total_solicitacoes = len(resultados)
-        total_aprovadas = sum(1 for t, u in resultados if t.STATUS == 'APROVADO')
+        # Teletrabalho e férias contados separadamente
+        total_aprovadas = sum(
+            1 for t, u in resultados
+            if t.STATUS == 'APROVADO' and (t.TIPO_MARCACAO or 'TELETRABALHO') == 'TELETRABALHO'
+        )
+        total_ferias = sum(1 for t, u in resultados if t.TIPO_MARCACAO == 'FERIAS')
 
         return render_template('teletrabalho/relatorio.html',
                                resultados=resultados,
@@ -636,6 +714,7 @@ def relatorio():
                                periodos=periodos,
                                total_solicitacoes=total_solicitacoes,
                                total_aprovadas=total_aprovadas,
+                               total_ferias=total_ferias,
                                mes_ref=mes_ref,
                                area_filtro=area_filtro)
 
@@ -710,34 +789,40 @@ def admin_cadastrar():
 @teletrabalho_bp.route('/admin/obter_calendario/<int:usuario_id>/<mes_referencia>')
 @login_required
 def admin_obter_calendario(usuario_id, mes_referencia):
-    """Retorna dados do calendário para o admin (JSON)"""
+    """Retorna dados do calendário para o gestor cadastrar teletrabalho (JSON)"""
     try:
         usuario_logado = Usuario.query.get(current_user.id)
         if not eh_gestor_ou_admin(usuario_logado):
             return jsonify({'erro': 'Acesso negado'}), 403
 
-        usuario = Usuario.query.get_or_404(usuario_id)
-        empregado = usuario.empregado
+        if not mes_referencia_valido(mes_referencia):
+            return jsonify({'erro': 'Mês de referência inválido'}), 400
 
+        usuario = Usuario.query.get(usuario_id)
+        if not usuario:
+            return jsonify({'erro': 'Usuário não encontrado'}), 404
+
+        empregado = usuario.empregado
         if not empregado:
             return jsonify({'erro': 'Usuário sem vínculo com empregado'}), 400
 
         area = empregado.sgSuperintendencia
         tipo_area = 'superintendencia'
 
+        # Gerente só consulta pessoas da própria área
+        permitido, msg = gerente_pode_acessar_area(usuario_logado, area)
+        if not permitido:
+            return jsonify({'erro': msg}), 403
+
         limite, total_pessoas = calcular_limite_area(area, tipo_area)
 
         ano = int(mes_referencia[:4])
         mes = int(mes_referencia[4:])
-
         primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
         primeiro_dia_grid = (primeiro_dia.weekday() + 1) % 7
 
-        # ✅ CORREÇÃO: Usar PAR_TB020_CALENDARIO
-        calendario_info = Calendario.carregar_info_mes(ano, mes)
+        info_dias = montar_info_dias_mes(ano, mes)
 
-        # Buscar teletrabalhos da área no mês
         teletrabalhos = Teletrabalho.query.filter(
             Teletrabalho.MES_REFERENCIA == mes_referencia,
             Teletrabalho.AREA == area,
@@ -747,65 +832,69 @@ def admin_obter_calendario(usuario_id, mes_referencia):
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
 
-        # Ocupação por dia e nomes
         dias_ocupados = {}
-        for t in teletrabalhos:
-            data_str = t.DATA_TELETRABALHO.strftime('%Y-%m-%d')
-            if data_str not in dias_ocupados:
-                dias_ocupados[data_str] = {'qtd': 0, 'usuarios': []}
-            dias_ocupados[data_str]['qtd'] += 1
-            if t.usuario:
-                dias_ocupados[data_str]['usuarios'].append(t.usuario.NOME)
-
-        # Dias que o USUÁRIO SELECIONADO já marcou
         dias_usuario_marcados = set()
         for t in teletrabalhos:
+            data_str = t.DATA_TELETRABALHO.strftime('%Y-%m-%d')
+            ocup = dias_ocupados.setdefault(data_str, {'qtd': 0, 'usuarios': []})
+            ocup['qtd'] += 1
+            if t.usuario:
+                ocup['usuarios'].append(t.usuario.NOME)
             if t.USUARIO_ID == usuario_id:
-                dias_usuario_marcados.add(t.DATA_TELETRABALHO.strftime('%Y-%m-%d'))
+                dias_usuario_marcados.add(data_str)
 
-        # Montar dias do calendário
+        # Férias e bloqueios (dias que não podem ser escolhidos)
+        ferias_usuario = set(
+            f.DATA_TELETRABALHO.strftime('%Y-%m-%d')
+            for f in Teletrabalho.query.filter(
+                Teletrabalho.USUARIO_ID == usuario_id,
+                Teletrabalho.MES_REFERENCIA == mes_referencia,
+                Teletrabalho.TIPO_MARCACAO == 'FERIAS',
+                Teletrabalho.DELETED_AT.is_(None)
+            ).all()
+        )
+        bloqueios = {
+            b.DATA_BLOQUEIO.strftime('%Y-%m-%d'): (b.MOTIVO or 'Bloqueado')
+            for b in BloqueioDia.listar_bloqueios_mes(mes_referencia, area, tipo_area)
+        }
+
         dias_calendario = []
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
+        for data_atual in sorted(info_dias.keys()):
             data_str = data_atual.strftime('%Y-%m-%d')
-
-            # ✅ Usar PAR_TB020_CALENDARIO
-            info_dia = calendario_info.get(data_atual)
-            if info_dia is not None:
-                eh_util = info_dia['eh_util']
-            else:
-                eh_util = Feriado.eh_dia_util(data_atual)
-
-            feriado_obj = Feriado.obter_feriado(data_atual)
-            feriado_texto = None
-            if feriado_obj:
-                feriado_texto = feriado_obj.DS_FERIADO
-            elif not eh_util and data_atual.weekday() < 5:
-                feriado_texto = 'Ponto Facultativo / Não Útil'
-
+            info = info_dias[data_atual]
             qtd_pessoas = dias_ocupados.get(data_str, {}).get('qtd', 0)
+            bloqueado = data_str in bloqueios
+            em_ferias = data_str in ferias_usuario
+
+            # Para a tela, dia bloqueado ou de férias se comporta como "não disponível"
+            feriado_texto = info['feriado']
+            if bloqueado:
+                feriado_texto = f"Bloqueado: {bloqueios[data_str]}"
+            elif em_ferias:
+                feriado_texto = 'Férias'
 
             dias_calendario.append({
                 'data': data_str,
                 'dia': data_atual.day,
-                'eh_util': eh_util,
+                'eh_util': info['eh_util'] and not bloqueado and not em_ferias,
                 'feriado': feriado_texto,
                 'qtd_pessoas': qtd_pessoas,
                 'limite': limite,
                 'lotado': qtd_pessoas >= limite,
                 'ja_marcado': data_str in dias_usuario_marcados,
+                'bloqueado': bloqueado,
+                'ferias': em_ferias,
                 'usuarios': dias_ocupados.get(data_str, {}).get('usuarios', [])
             })
 
-            data_atual += timedelta(days=1)
-
         return jsonify({
+            'sucesso': True,
             'dias': dias_calendario,
             'area': area,
             'limite': limite,
             'total_pessoas': total_pessoas,
             'dias_marcados': len(dias_usuario_marcados),
+            'limite_dias_mes': LIMITE_DIAS_MES,
             'primeiro_dia_grid': primeiro_dia_grid
         })
 
@@ -833,82 +922,38 @@ def admin_cadastrar_post():
         tipo_periodo = request.form.get('tipo_periodo')
         observacao = request.form.get('observacao', '')
 
-        usuario = Usuario.query.get_or_404(usuario_id)
-        empregado = usuario.empregado
-
-        if not empregado:
-            flash('Usuário sem vínculo com empregado.', 'danger')
+        if not mes_referencia_valido(mes_referencia):
+            flash('Mês de referência inválido.', 'warning')
             return redirect(url_for('teletrabalho.admin_cadastrar'))
 
-        area = empregado.sgSuperintendencia
+        usuario = Usuario.query.get(usuario_id)
+        if not usuario or not usuario.empregado:
+            flash('Usuário não encontrado ou sem vínculo com empregado.', 'danger')
+            return redirect(url_for('teletrabalho.admin_cadastrar'))
+
+        area = usuario.empregado.sgSuperintendencia
         tipo_area = 'superintendencia'
 
-        limite, total_pessoas = calcular_limite_area(area, tipo_area)
-
-        # ====================================================================
-        # ✅ NOVAS REGRAS: limite mensal 6 (2 blocos de 3) ou 5 corridos
-        # ====================================================================
-        LIMITE_DIAS_MES = 6
-
-        qtd_dias_mes = Teletrabalho.contar_dias_mes(usuario_id, mes_referencia)
-
-        if qtd_dias_mes >= LIMITE_DIAS_MES:
-            flash(f'{usuario.NOME} já atingiu o limite de {LIMITE_DIAS_MES} dias neste mês.', 'warning')
+        # Gerente só cadastra para a própria área (validação no back, não só na tela)
+        permitido, msg = gerente_pode_acessar_area(usuario_logado, area)
+        if not permitido:
+            flash(msg, 'danger')
             return redirect(url_for('teletrabalho.admin_cadastrar'))
 
-        if len(datas_str) + qtd_dias_mes > LIMITE_DIAS_MES:
-            flash(
-                f'{usuario.NOME} só pode marcar mais {LIMITE_DIAS_MES - qtd_dias_mes} dia(s) neste mês.',
-                'warning'
-            )
-            return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-        if tipo_periodo not in ('TRES_CONSECUTIVOS', 'CINCO_DIAS_CORRIDOS'):
-            flash('Selecione um tipo de período válido (3 consecutivos ou 5 corridos).', 'warning')
-            return redirect(url_for('teletrabalho.admin_cadastrar'))
-
+        limite, _ = calcular_limite_area(area, tipo_area)
         datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in datas_str]
 
-        if tipo_periodo == 'CINCO_DIAS_CORRIDOS':
-            if len(datas) != 5:
-                flash('Para "5 dias corridos" selecione exatamente 5 dias.', 'warning')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-            valido, msg = Teletrabalho.validar_cinco_dias_corridos(usuario_id, datas, mes_referencia)
-            if not valido:
-                flash(msg, 'warning')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-        elif tipo_periodo == 'TRES_CONSECUTIVOS':
-            valido, msg = Teletrabalho.validar_tres_consecutivos(usuario_id, datas, mes_referencia)
-            if not valido:
-                flash(msg, 'warning')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-        for data in datas:
-            if not Feriado.eh_dia_util(data):
-                feriado = Feriado.obter_feriado(data)
-                motivo = feriado.DS_FERIADO if feriado else "fim de semana"
-                flash(f'{data.strftime("%d/%m/%Y")} não é dia útil ({motivo}).', 'warning')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-            bloqueado, bloqueio = BloqueioDia.dia_esta_bloqueado(data, area, tipo_area)
-            if bloqueado:
-                motivo_bloqueio = bloqueio.MOTIVO if bloqueio and bloqueio.MOTIVO else "bloqueado pelo gestor"
-                flash(f'{data.strftime("%d/%m/%Y")} está bloqueada: {motivo_bloqueio}', 'danger')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-            qtd_atual = Teletrabalho.contar_pessoas_dia(data, area, tipo_area)
-            if qtd_atual >= limite:
-                flash(f'{data.strftime("%d/%m/%Y")}: limite de {limite} pessoas atingido.', 'warning')
-                return redirect(url_for('teletrabalho.admin_cadastrar'))
-
-        tipo_cadastrador = 'ADMIN' if usuario_logado.PERFIL == 'admin' else (
-            'MODERADOR' if usuario_logado.PERFIL == 'moderador' else 'GERENTE'
+        valido, msg = validar_datas_teletrabalho(
+            usuario_id, datas, mes_referencia, tipo_periodo, area, tipo_area, limite
         )
+        if not valido:
+            flash(f'{usuario.NOME}: {msg}', 'warning')
+            return redirect(url_for('teletrabalho.admin_cadastrar'))
+
+        tipo_cadastrador = verificar_nivel_acesso_teletrabalho(usuario_logado).upper()
 
         for data in datas:
-            teletrabalho = Teletrabalho(
+            db.session.add(Teletrabalho(
                 USUARIO_ID=usuario_id,
                 DATA_TELETRABALHO=data,
                 MES_REFERENCIA=mes_referencia,
@@ -920,17 +965,20 @@ def admin_cadastrar_post():
                 OBSERVACAO=f'[{tipo_cadastrador}] {observacao}' if observacao else f'[{tipo_cadastrador}] Cadastrado por {tipo_cadastrador.lower()}',
                 APROVADO_POR=current_user.id,
                 APROVADO_EM=datetime.now()
-            )
-            db.session.add(teletrabalho)
-
-        registrar_log(
-            acao='criar',
-            entidade='teletrabalho',
-            entidade_id=0,
-            descricao=f'{tipo_cadastrador} cadastrou {len(datas)} dia(s) de teletrabalho para {usuario.NOME} ({tipo_periodo})'
-        )
+            ))
 
         db.session.commit()
+
+        try:
+            registrar_log(
+                acao='criar',
+                entidade='teletrabalho',
+                entidade_id=0,
+                descricao=f'{tipo_cadastrador} cadastrou {len(datas)} dia(s) de teletrabalho para {usuario.NOME} ({tipo_periodo})'
+            )
+        except Exception as log_error:
+            print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
+
         flash(f'{len(datas)} dia(s) cadastrado(s) para {usuario.NOME} com sucesso!', 'success')
         return redirect(url_for('teletrabalho.admin_cadastrar'))
 
@@ -1064,8 +1112,8 @@ def config_area():
 @teletrabalho_bp.route('/config/listar')
 @login_required
 def config_listar():
-    """Lista todas as configurações de áreas"""
-    if current_user.perfil != 'admin':
+    """Lista todas as configurações de áreas (admin e moderador)"""
+    if not eh_admin_ou_moderador_perfil(Usuario.query.get(current_user.id)):
         flash('Acesso negado.', 'danger')
         return redirect(url_for('teletrabalho.index'))
 
@@ -1106,8 +1154,8 @@ def config_listar():
 @teletrabalho_bp.route('/config/excluir/<int:id>', methods=['POST'])
 @login_required
 def config_excluir(id):
-    """Excluir configuração de área"""
-    if current_user.perfil != 'admin':
+    """Excluir configuração de área (admin e moderador)"""
+    if not eh_admin_ou_moderador_perfil(Usuario.query.get(current_user.id)):
         flash('Acesso negado.', 'danger')
         return redirect(url_for('teletrabalho.index'))
 
@@ -1192,10 +1240,17 @@ def admin_sortear_processar():
     try:
         area = request.form.get('area')
         mes_referencia = request.form.get('mes_referencia')
-        qtd_dias = int(request.form.get('qtd_dias', 6))
+        # A quantidade de dias segue a regra do sistema (LIMITE_DIAS_MES)
+        qtd_dias = LIMITE_DIAS_MES
 
-        if not area or not mes_referencia:
+        if not area or not mes_referencia_valido(mes_referencia):
             flash('Preencha todos os campos.', 'warning')
+            return redirect(url_for('teletrabalho.admin_sortear_form'))
+
+        # Gerente só sorteia a própria área (validação no back)
+        permitido, msg_permissao = gerente_pode_acessar_area(usuario, area)
+        if not permitido:
+            flash(msg_permissao, 'danger')
             return redirect(url_for('teletrabalho.admin_sortear_form'))
 
         resultado = sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias, usuario.ID)
@@ -1215,7 +1270,7 @@ def admin_sortear_processar():
 
             flash(msg, 'success')
 
-            for aviso in resultado.get('avisos_ferias', []):
+            for aviso in resultado.get('avisos', []):
                 flash(f"⚠️ {aviso}", 'warning')
 
             registrar_log(
@@ -1246,6 +1301,9 @@ def sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias_por_pessoa, a
     REGRAS:
     - Todos os usuários elegíveis recebem 2 blocos de até 3 dias úteis
       consecutivos em semanas diferentes (total máximo: 6 dias no mês).
+    - Quem já tem cadastro MANUAL no mês: os dias e as semanas manuais contam
+      como bloco já usado (não ganha dia repetido nem passa de 6 dias).
+      Quem está no modo "5 dias corridos" ou já tem 6 dias fica fora do sorteio.
     - Gerentes são excluídos do sorteio (só cadastro manual).
     - Estagiários e Superintendentes são excluídos.
     - Respeita o limite diário de 30% (calculado pela config da área).
@@ -1455,9 +1513,19 @@ def sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias_por_pessoa, a
             ~Teletrabalho.OBSERVACAO.like('[[]SORTEIO AUTO]%')
         ).all()
 
+        # Cadastros manuais por pessoa: datas, semanas ISO e se é modo 5 corridos
+        manuais_por_usuario = {}
         for cadastro in cadastros_manuais:
             if cadastro.DATA_TELETRABALHO in ocupacao_por_dia:
                 ocupacao_por_dia[cadastro.DATA_TELETRABALHO] += 1
+            info_manual = manuais_por_usuario.setdefault(
+                cadastro.USUARIO_ID, {'datas': set(), 'semanas': set(), 'cinco_corridos': False}
+            )
+            info_manual['datas'].add(cadastro.DATA_TELETRABALHO)
+            ano_iso_m, semana_iso_m, _ = cadastro.DATA_TELETRABALHO.isocalendar()
+            info_manual['semanas'].add((ano_iso_m, semana_iso_m))
+            if cadastro.TIPO_PERIODO == 'CINCO_DIAS_CORRIDOS':
+                info_manual['cinco_corridos'] = True
 
         dias_com_manual = {k: v for k, v in ocupacao_por_dia.items() if v > 0}
         if dias_com_manual:
@@ -1474,44 +1542,60 @@ def sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias_por_pessoa, a
         semana_por_usuario = {}
         avisos = []
 
+        # Quantos blocos cada pessoa ainda pode receber (2 menos as semanas manuais)
+        blocos_restantes = {}
+        for usuario in usuarios_elegiveis:
+            manual = manuais_por_usuario.get(usuario.ID)
+            if not manual:
+                blocos_restantes[usuario.ID] = 2
+                continue
+            if manual['cinco_corridos'] or len(manual['datas']) >= qtd_dias_por_pessoa:
+                blocos_restantes[usuario.ID] = 0
+                avisos.append(f"{usuario.NOME}: já possui cadastro manual completo no mês (não sorteado)")
+            else:
+                blocos_restantes[usuario.ID] = max(0, 2 - len(manual['semanas']))
+
+        def _datas_excluir(usuario_id):
+            manual = manuais_por_usuario.get(usuario_id, {})
+            return set(ferias_mes.get(usuario_id, [])) | set(bloqueios_mes) | set(manual.get('datas', set()))
+
         # ---- PASSO 1: 1º bloco para cada ----
-        ordem_passo1 = list(usuarios_elegiveis)
+        ordem_passo1 = [u for u in usuarios_elegiveis if blocos_restantes.get(u.ID, 0) >= 1]
         random.shuffle(ordem_passo1)
 
         print(f"[SORTEIO] === PASSO 1: 1º bloco para {len(ordem_passo1)} pessoas ===")
 
         for usuario in ordem_passo1:
-            dias_ferias_usuario = ferias_mes.get(usuario.ID, [])
-            dias_excluir = list(set(dias_ferias_usuario + bloqueios_mes))
+            dias_excluir = list(_datas_excluir(usuario.ID))
+            semanas_manuais = list(manuais_por_usuario.get(usuario.ID, {}).get('semanas', set()))
 
             bloco, chave_semana = sortear_um_bloco_consecutivo(
                 semanas, ocupacao_por_dia, limite_diario,
                 excluir_datas=dias_excluir,
-                semanas_usadas=[]
+                semanas_usadas=semanas_manuais
             )
 
             if bloco:
                 dias_por_usuario[usuario.ID] = list(bloco)
-                semana_por_usuario[usuario.ID] = [chave_semana]
+                semana_por_usuario[usuario.ID] = semanas_manuais + [chave_semana]
                 for dia in bloco:
                     ocupacao_por_dia[dia] = ocupacao_por_dia.get(dia, 0) + 1
                 dias_str = ', '.join([d.strftime('%d/%m') for d in bloco])
                 print(f"[SORTEIO] P1 ✅ {usuario.NOME}: {len(bloco)} dia(s) [{dias_str}] semana {chave_semana}")
             else:
                 dias_por_usuario[usuario.ID] = []
-                semana_por_usuario[usuario.ID] = []
+                semana_por_usuario[usuario.ID] = semanas_manuais
                 avisos.append(f"{usuario.NOME}: Nenhum bloco disponível no 1º passo")
                 print(f"[SORTEIO] P1 ❌ {usuario.NOME}: SEM BLOCO DISPONÍVEL")
 
         # ---- PASSO 2: 2º bloco para cada (semana diferente) ----
-        ordem_passo2 = list(usuarios_elegiveis)
+        ordem_passo2 = [u for u in usuarios_elegiveis if blocos_restantes.get(u.ID, 0) >= 2]
         random.shuffle(ordem_passo2)
 
         print(f"[SORTEIO] === PASSO 2: 2º bloco para {len(ordem_passo2)} pessoas ===")
 
         for usuario in ordem_passo2:
-            dias_ferias_usuario = ferias_mes.get(usuario.ID, [])
-            dias_excluir = list(set(dias_ferias_usuario + bloqueios_mes))
+            dias_excluir = list(_datas_excluir(usuario.ID))
 
             semanas_ja_usadas = semana_por_usuario.get(usuario.ID, [])
 
@@ -1522,7 +1606,8 @@ def sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias_por_pessoa, a
             )
 
             if bloco:
-                dias_por_usuario[usuario.ID].extend(bloco)
+                dias_por_usuario.setdefault(usuario.ID, []).extend(bloco)
+                semana_por_usuario.setdefault(usuario.ID, [])
                 semana_por_usuario[usuario.ID].append(chave_semana)
                 for dia in bloco:
                     ocupacao_por_dia[dia] = ocupacao_por_dia.get(dia, 0) + 1
@@ -1588,7 +1673,7 @@ def sortear_teletrabalho_automatico(area, mes_referencia, qtd_dias_por_pessoa, a
             'total_elegiveis': len(usuarios_elegiveis),
             'excluidos_cargo': len(excluidos_cargo),
             'removidos_anterior': qtd_removidos,
-            'avisos_ferias': avisos
+            'avisos': avisos
         }
 
     except Exception as e:
@@ -1672,77 +1757,6 @@ def sortear_um_bloco_consecutivo(semanas, ocupacao, limite, excluir_datas=None, 
 
     return [], None
 
-def sortear_dois_blocos_tres_consecutivos(semanas, ocupacao, limite, excluir_datas=None):
-    """
-    Sorteia até 2 blocos de 3 dias úteis consecutivos em semanas ISO diferentes.
-
-    Cada bloco segue um dos padrões de weekday:
-      - [0, 1, 2] SEG-TER-QUA
-      - [1, 2, 3] TER-QUA-QUI
-      - [2, 3, 4] QUA-QUI-SEX
-
-    :param semanas: dict {(ano_iso, semana_iso): {weekday: [datas]}}
-    :param ocupacao: dict {data: qtd_pessoas_ja_alocadas}
-    :param limite: int (limite diário de pessoas)
-    :param excluir_datas: lista de datas a excluir (férias, bloqueios do usuário)
-    :return: lista ordenada de até 6 datas, ou [] se não conseguir nada
-    """
-    import random
-
-    if excluir_datas is None:
-        excluir_datas = []
-
-    padroes_bloco = [
-        [0, 1, 2],  # SEG-TER-QUA
-        [1, 2, 3],  # TER-QUA-QUI
-        [2, 3, 4],  # QUA-QUI-SEX
-    ]
-
-    semanas_disponiveis = list(semanas.keys())
-    random.shuffle(semanas_disponiveis)
-
-    blocos_escolhidos = []
-
-    for chave_semana in semanas_disponiveis:
-        if len(blocos_escolhidos) >= 2:
-            break
-
-        dias_da_semana = semanas[chave_semana]
-
-        padroes_embaralhados = padroes_bloco.copy()
-        random.shuffle(padroes_embaralhados)
-
-        for padrao in padroes_embaralhados:
-            dias_bloco = []
-            valido = True
-
-            for wd in padrao:
-                candidatos = dias_da_semana.get(wd, [])
-                candidatos_ok = [
-                    d for d in candidatos
-                    if ocupacao.get(d, 0) < limite
-                    and d not in excluir_datas
-                ]
-                if not candidatos_ok:
-                    valido = False
-                    break
-                dias_bloco.append(candidatos_ok[0])
-
-            if valido and len(dias_bloco) == 3:
-                blocos_escolhidos.append(dias_bloco)
-                break
-
-    if not blocos_escolhidos:
-        return []
-
-    todos_dias = []
-    for bloco in blocos_escolhidos:
-        todos_dias.extend(bloco)
-
-    return sorted(todos_dias)
-
-
-
 @teletrabalho_bp.route('/visualizacao-geral')
 @login_required
 def visualizacao_geral():
@@ -1754,10 +1768,9 @@ def visualizacao_geral():
         mes_ref = request.args.get('mes_ref')
         area_filtro = request.args.get('area')
 
-        # Se não passou mês, usa o atual
-        if not mes_ref:
-            hoje = date.today()
-            mes_ref = f"{hoje.year}{hoje.month:02d}"
+        # Se não passou mês (ou veio inválido), usa o atual
+        if not mes_referencia_valido(mes_ref):
+            mes_ref = date.today().strftime('%Y%m')
 
         # DEFINIR ÁREA baseado no nível de acesso
         nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario)
@@ -1801,70 +1814,42 @@ def visualizacao_geral():
         # ✅ CORREÇÃO: CARREGAR DIAS ÚTEIS DA TABELA PAR_TB020_CALENDARIO
         # Uma única query para o mês inteiro
         # ====================================================================
-        calendario_info = Calendario.carregar_info_mes(ano, mes)
+        info_dias = montar_info_dias_mes(ano, mes)
 
+        # Só TELETRABALHO (férias não aparecem como teletrabalho)
         teletrabalhos = Teletrabalho.query.join(
             Usuario, Teletrabalho.USUARIO_ID == Usuario.ID
         ).filter(
             Teletrabalho.MES_REFERENCIA == mes_ref,
             Teletrabalho.AREA == area,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
 
-        # ORGANIZAR POR DIA
-        primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
+        # Agrupar por dia uma única vez (sem consulta por registro)
+        pessoas_por_dia = {}
+        for t in teletrabalhos:
+            pessoas_por_dia.setdefault(t.DATA_TELETRABALHO, []).append({
+                'nome': t.usuario.NOME if t.usuario else 'Desconhecido',
+                'tipo_periodo': t.TIPO_PERIODO,
+                'observacao': t.OBSERVACAO
+            })
 
+        dias_semana_pt = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
         dias_organizados = {}
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
-            dia_str = data_atual.strftime('%Y-%m-%d')
-
-            # ✅ Verificar dia útil pela tabela PAR_TB020_CALENDARIO
-            info_dia = calendario_info.get(data_atual)
-            if info_dia is not None:
-                eh_util = info_dia['eh_util']
-            else:
-                # Fallback se a data não existe na tabela calendario
-                eh_util = Feriado.eh_dia_util(data_atual)
-
-            # Buscar nome do feriado (para exibição) na tabela AUX_TB003_FERIADOS
-            feriado = Feriado.obter_feriado(data_atual)
-            dia_semana = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'][data_atual.weekday()]
-
-            # Buscar pessoas neste dia
-            pessoas_dia = []
-            for t in teletrabalhos:
-                if t.DATA_TELETRABALHO == data_atual:
-                    usuario_tele = Usuario.query.get(t.USUARIO_ID)
-                    if usuario_tele:
-                        pessoas_dia.append({
-                            'nome': usuario_tele.NOME,
-                            'tipo_periodo': t.TIPO_PERIODO,
-                            'observacao': t.OBSERVACAO
-                        })
-
-            # ✅ Se não é útil e não tem feriado cadastrado, mostra "Não útil"
-            feriado_texto = None
-            if not eh_util:
-                if feriado:
-                    feriado_texto = feriado.DS_FERIADO
-                elif data_atual.weekday() < 5:
-                    # É dia de semana mas não é útil (ponto facultativo, etc.)
-                    feriado_texto = 'Ponto Facultativo / Não Útil'
-
-            dias_organizados[dia_str] = {
+        for data_atual in sorted(info_dias.keys()):
+            info = info_dias[data_atual]
+            pessoas_dia = sorted(pessoas_por_dia.get(data_atual, []), key=lambda x: x['nome'])
+            dias_organizados[data_atual.strftime('%Y-%m-%d')] = {
                 'data': data_atual,
-                'dia_semana': dia_semana,
-                'eh_util': eh_util,
-                'feriado': feriado_texto,
+                'dia_semana': dias_semana_pt[data_atual.weekday()],
+                'eh_util': info['eh_util'],
+                # Nesta tela o texto só aparece quando o dia não é útil
+                'feriado': info['feriado'] if not info['eh_util'] else None,
                 'qtd_pessoas': len(pessoas_dia),
                 'pessoas': pessoas_dia
             }
-
-            data_atual += timedelta(days=1)
 
         # CALCULAR ESTATÍSTICAS
         total_dias_com_pessoas = sum(1 for d in dias_organizados.values() if d['qtd_pessoas'] > 0)
@@ -1887,10 +1872,7 @@ def visualizacao_geral():
         # PERÍODOS DISPONÍVEIS
         periodos = gerar_opcoes_periodo()
 
-        # Nome do mês
-        meses_nomes = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                       'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-        nome_mes = f"{meses_nomes[mes - 1]} de {ano}"
+        nome_mes = nome_mes_extenso(ano, mes)
 
         return render_template('teletrabalho/visualizacao_geral.html',
                                dias_organizados=dias_organizados,
@@ -1923,9 +1905,8 @@ def calendario_visual():
         area_filtro = request.args.get('area')
         tipo_area_filtro = request.args.get('tipo_area', 'superintendencia')
 
-        if not mes_ref:
-            hoje = date.today()
-            mes_ref = hoje.strftime('%Y%m')
+        if not mes_referencia_valido(mes_ref):
+            mes_ref = date.today().strftime('%Y%m')
 
         if nivel_acesso == 'gerente':
             if not empregado:
@@ -1962,81 +1943,46 @@ def calendario_visual():
         ano = int(mes_ref[:4])
         mes = int(mes_ref[4:])
 
-        meses_pt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-        nome_mes = f"{meses_pt[mes - 1]} de {ano}"
+        nome_mes = nome_mes_extenso(ano, mes)
 
         primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
         primeiro_dia_grid = (primeiro_dia.weekday() + 1) % 7
 
-        # ====================================================================
-        # ✅ CORREÇÃO: CARREGAR DIAS ÚTEIS DA TABELA PAR_TB020_CALENDARIO
-        # ====================================================================
-        calendario_info = Calendario.carregar_info_mes(ano, mes)
+        info_dias = montar_info_dias_mes(ano, mes)
 
-        # Buscar teletrabalhos da área
+        # Só TELETRABALHO: férias não podem ser arrastadas/movidas como teletrabalho
         teletrabalhos = Teletrabalho.query.filter(
             Teletrabalho.MES_REFERENCIA == mes_ref,
             Teletrabalho.AREA == area_filtro,
             Teletrabalho.TIPO_AREA == tipo_area_filtro,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
 
-        # Organizar estrutura de dias do mês
-        dias_organizados = {}
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
-            data_str = data_atual.strftime('%Y-%m-%d')
-
-            # ✅ Verificar dia útil pela tabela PAR_TB020_CALENDARIO
-            info_dia = calendario_info.get(data_atual)
-            if info_dia is not None:
-                eh_util = info_dia['eh_util']
+        pessoas_por_dia = {}
+        for t in teletrabalhos:
+            usuario_nome = t.usuario.NOME if t.usuario else "Desconhecido"
+            partes = usuario_nome.split()
+            if len(partes) > 1:
+                nome_exibicao = f"{partes[0]} {partes[-1]}"
             else:
-                eh_util = Feriado.eh_dia_util(data_atual)
+                nome_exibicao = partes[0] if partes else usuario_nome
+            pessoas_por_dia.setdefault(t.DATA_TELETRABALHO, []).append({
+                'id': t.ID,
+                'usuario': usuario_nome,
+                'nome_exibicao': nome_exibicao
+            })
 
-            # Buscar nome do feriado na tabela AUX_TB003_FERIADOS (para exibição)
-            feriado_obj = Feriado.obter_feriado(data_atual)
-
-            # ✅ Se não é útil e não tem feriado na tabela antiga, mostra texto genérico
-            feriado_texto = None
-            if not eh_util:
-                if feriado_obj:
-                    feriado_texto = feriado_obj.DS_FERIADO
-                elif data_atual.weekday() < 5:
-                    feriado_texto = 'Ponto Facultativo / Não Útil'
-
-            # Buscar teletrabalhos deste dia
-            pessoas_dia = []
-            for t in teletrabalhos:
-                if t.DATA_TELETRABALHO == data_atual:
-                    usuario_nome = t.usuario.NOME if t.usuario else "Desconhecido"
-
-                    partes = usuario_nome.split()
-                    if len(partes) > 1:
-                        primeiro = partes[0]
-                        sobrenome = partes[-1]
-                        nome_exibicao = f"{primeiro} {sobrenome}"
-                    else:
-                        nome_exibicao = partes[0] if partes else usuario_nome
-
-                    pessoas_dia.append({
-                        'id': t.ID,
-                        'usuario': usuario_nome,
-                        'nome_exibicao': nome_exibicao
-                    })
-
-            dias_organizados[data_str] = {
+        dias_organizados = {}
+        for data_atual in sorted(info_dias.keys()):
+            info = info_dias[data_atual]
+            dias_organizados[data_atual.strftime('%Y-%m-%d')] = {
                 'numero': data_atual.day,
-                'eh_util': eh_util,
-                'feriado': feriado_texto,
-                'pessoas': pessoas_dia
+                'eh_util': info['eh_util'],
+                'feriado': info['feriado'] if not info['eh_util'] else None,
+                'pessoas': pessoas_por_dia.get(data_atual, [])
             }
-
-            data_atual += timedelta(days=1)
 
         # Calcular resumo
         resumo_pessoas = calcular_resumo_pessoas(mes_ref, area_filtro, tipo_area_filtro)
@@ -2076,87 +2022,64 @@ def exportar_excel(mes_ref):
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-        from flask import send_file
         import io
 
-        area = request.args.get('area')
-        tipo_area = request.args.get('tipo_area', 'superintendencia')
+        if not mes_referencia_valido(mes_ref):
+            flash('Mês de referência inválido.', 'warning')
+            return redirect(url_for('teletrabalho.calendario_visual'))
+
+        usuario = Usuario.query.get(current_user.id)
+        tipo_area = 'superintendencia'
+
+        # Permissão: admin/moderador escolhem a área; gerente e usuário só a própria
+        area = resolver_area_consulta(usuario, request.args.get('area'))
+        if not area:
+            flash('Área não identificada.', 'warning')
+            return redirect(url_for('teletrabalho.index'))
 
         ano = int(mes_ref[:4])
         mes = int(mes_ref[4:])
-
-        meses_pt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-        nome_mes = f"{meses_pt[mes - 1]} {ano}"
+        nome_mes = nome_mes_extenso(ano, mes, ' ')
 
         primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
+        info_dias = montar_info_dias_mes(ano, mes)
 
-        # Buscar dados
+        # Só TELETRABALHO (férias não entram na planilha)
         teletrabalhos = Teletrabalho.query.filter(
             Teletrabalho.MES_REFERENCIA == mes_ref,
             Teletrabalho.AREA == area,
             Teletrabalho.TIPO_AREA == tipo_area,
+            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
             Teletrabalho.STATUS == 'APROVADO',
             Teletrabalho.DELETED_AT.is_(None)
         ).all()
 
-        # Organizar por dia com nomes abreviados
-        dias_dados = {}
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
-            data_str = data_atual.strftime('%Y-%m-%d')
-            dias_dados[data_str] = []
-            data_atual += timedelta(days=1)
-
-        # Adicionar pessoas
+        # Pessoas por dia com nome abreviado ("João S.")
+        dias_dados = {d: [] for d in info_dias.keys()}
         for tele in teletrabalhos:
-            data_str = tele.DATA_TELETRABALHO.strftime('%Y-%m-%d')
-            if data_str in dias_dados:
-                nome_completo = tele.usuario.NOME
+            if tele.DATA_TELETRABALHO in dias_dados:
+                nome_completo = tele.usuario.NOME if tele.usuario else 'Desconhecido'
                 partes = nome_completo.split()
-
                 if len(partes) >= 2:
                     nome_abreviado = f"{partes[0]} {partes[1][0]}."
                 else:
                     nome_abreviado = partes[0] if partes else nome_completo
+                dias_dados[tele.DATA_TELETRABALHO].append(nome_abreviado)
 
-                dias_dados[data_str].append(nome_abreviado)
-
-        # Processar nomes duplicados por dia
-        for data_str, nomes in dias_dados.items():
-            if len(nomes) > 1:
-                # Contar primeiros nomes
-                contagem = {}
-                for nome in nomes:
-                    primeiro = nome.split()[0]
-                    contagem[primeiro] = contagem.get(primeiro, 0) + 1
-
-                # Se houver duplicatas, já está com inicial do segundo nome
-                # Então não precisa fazer nada, já vem como "João S."
-
-        # Criar workbook
         wb = Workbook()
         ws = wb.active
-        ws.title = f"Teletrabalho {nome_mes}"
+        ws.title = f"Teletrabalho {nome_mes}"[:31]
 
-        # Estilos
         header_fill = PatternFill(start_color="667eea", end_color="667eea", fill_type="solid")
         header_font = Font(bold=True, color="FFFFFF", size=12)
         center_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        border = Border(
-            left=Side(style='thin'),
-            right=Side(style='thin'),
-            top=Side(style='thin'),
-            bottom=Side(style='thin')
-        )
+        border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                        top=Side(style='thin'), bottom=Side(style='thin'))
 
-        # Cabeçalho principal
         ws.merge_cells('A1:G1')
         ws['A1'] = f"Calendário de Teletrabalho - {nome_mes}"
         ws['A1'].font = Font(bold=True, size=14, color="FFFFFF")
-        ws['A1'].fill = PatternFill(start_color="667eea", end_color="667eea", fill_type="solid")
+        ws['A1'].fill = header_fill
         ws['A1'].alignment = center_align
 
         ws.merge_cells('A2:G2')
@@ -2165,7 +2088,6 @@ def exportar_excel(mes_ref):
         ws['A2'].fill = PatternFill(start_color="e3f2fd", end_color="e3f2fd", fill_type="solid")
         ws['A2'].alignment = center_align
 
-        # Cabeçalho dos dias
         dias_semana = ['DOMINGO', 'SEGUNDA', 'TERÇA', 'QUARTA', 'QUINTA', 'SEXTA', 'SÁBADO']
         row = 4
         for col, dia in enumerate(dias_semana, start=1):
@@ -2176,60 +2098,48 @@ def exportar_excel(mes_ref):
             cell.border = border
             ws.column_dimensions[chr(64 + col)].width = 18
 
-        # Dados do calendário
         row = 5
-        col = (primeiro_dia.weekday() + 1) % 7 + 1  # Posição inicial
+        col = (primeiro_dia.weekday() + 1) % 7 + 1
 
-        data_atual = primeiro_dia
-        while data_atual <= ultimo_dia:
+        for data_atual in sorted(info_dias.keys()):
             if col > 7:
                 col = 1
                 row += 1
 
-            data_str = data_atual.strftime('%Y-%m-%d')
-            pessoas = dias_dados.get(data_str, [])
+            pessoas = dias_dados.get(data_atual, [])
+            info = info_dias[data_atual]
 
-            # Conteúdo da célula
             conteudo = f"{data_atual.day}"
+            if not info['eh_util'] and info['feriado']:
+                conteudo += f"\n{info['feriado']}"
             if pessoas:
-                conteudo += "\n\n" + "\n".join(pessoas)
+                conteudo += "\n\n" + "\n".join(sorted(pessoas))
 
             cell = ws.cell(row=row, column=col, value=conteudo)
             cell.alignment = Alignment(horizontal="center", vertical="top", wrap_text=True)
             cell.border = border
-            cell.font = Font(size=10)
 
-            # Número do dia em negrito
-            if pessoas:
-                cell.font = Font(size=10, bold=True)
-
-            # Cor de fundo
-            if not Feriado.eh_dia_util(data_atual):
+            # Dia útil pela mesma fonte das telas (PAR_TB020_CALENDARIO)
+            if not info['eh_util']:
                 cell.fill = PatternFill(start_color="e0e0e0", end_color="e0e0e0", fill_type="solid")
                 cell.font = Font(size=10, color="666666")
             elif pessoas:
-                # Verde claro se tem pessoas
                 cell.fill = PatternFill(start_color="d4edda", end_color="d4edda", fill_type="solid")
                 cell.font = Font(size=10, bold=True, color="155724")
             else:
-                # Branco se vazio
-                cell.fill = PatternFill(start_color="ffffff", end_color="ffffff", fill_type="solid")
+                cell.font = Font(size=10)
 
             col += 1
-            data_atual += timedelta(days=1)
 
-        # Ajustar altura das linhas
         for r in range(5, row + 1):
             ws.row_dimensions[r].height = 80
 
-        # Rodapé com legenda
         row += 2
         ws.merge_cells(f'A{row}:G{row}')
-        ws[f'A{row}'] = "Legenda: Verde = Com teletrabalho | Cinza = Fim de semana/Feriado"
+        ws[f'A{row}'] = "Legenda: Verde = Com teletrabalho | Cinza = Fim de semana/Feriado/Não útil"
         ws[f'A{row}'].font = Font(size=9, italic=True)
         ws[f'A{row}'].alignment = Alignment(horizontal="center")
 
-        # Salvar em memória
         output = io.BytesIO()
         wb.save(output)
         output.seek(0)
@@ -2252,99 +2162,93 @@ def mover_pessoa():
     """Move pessoa de um dia para outro via drag-and-drop"""
     usuario = Usuario.query.get(current_user.id)
 
-    # Apenas gestores podem mover
     if not eh_gestor_ou_admin(usuario):
         return jsonify({'erro': 'Sem permissão'}), 403
 
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         teletrabalho_id = int(data.get('teletrabalho_id'))
         data_nova_str = data.get('data_nova')
 
-        # Buscar teletrabalho
-        teletrabalho = Teletrabalho.query.get_or_404(teletrabalho_id)
+        teletrabalho = Teletrabalho.query.get(teletrabalho_id)
+        if not teletrabalho or teletrabalho.DELETED_AT is not None:
+            return jsonify({'erro': 'Registro não encontrado'}), 404
 
-        # Validação de área para gerente
+        # Só teletrabalho pode ser movido (férias têm tela própria)
+        if (teletrabalho.TIPO_MARCACAO or 'TELETRABALHO') != 'TELETRABALHO':
+            return jsonify({'erro': 'Somente dias de teletrabalho podem ser movidos.'}), 400
+
         nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario)
-
-        if nivel_acesso == 'gerente':
-            if not usuario.empregado:
-                return jsonify({'erro': 'Usuário sem vínculo de empregado'}), 403
-
-            area_gerente = usuario.empregado.sgSuperintendencia
-
-            if teletrabalho.AREA != area_gerente:
-                return jsonify({'erro': 'Você só pode mover pessoas da sua área'}), 403
+        permitido, msg = gerente_pode_acessar_area(usuario, teletrabalho.AREA)
+        if not permitido:
+            return jsonify({'erro': msg}), 403
 
         data_antiga = teletrabalho.DATA_TELETRABALHO
         data_nova = datetime.strptime(data_nova_str, '%Y-%m-%d').date()
 
-        # Validar se mudou
         if data_antiga == data_nova:
             return jsonify({'erro': 'Mesma data'}), 400
 
-        # Validar dia útil
-        if not Feriado.eh_dia_util(data_nova):
-            feriado = Feriado.obter_feriado(data_nova)
-            motivo = feriado.DS_FERIADO if feriado else "fim de semana"
-            return jsonify({'erro': f'Data não é dia útil ({motivo})'}), 400
-
-        # Validar mês
         mes_referencia = teletrabalho.MES_REFERENCIA
         if data_nova.strftime('%Y%m') != mes_referencia:
             return jsonify({'erro': 'Não pode mover para outro mês'}), 400
 
-        # Validar limite de pessoas no dia
+        if not eh_dia_util(data_nova):
+            return jsonify({'erro': f'Data não é dia útil ({motivo_dia_nao_util(data_nova)})'}), 400
+
         area = teletrabalho.AREA
         tipo_area = teletrabalho.TIPO_AREA
-        limite, _ = calcular_limite_area(area, tipo_area)
 
+        bloqueado, bloqueio = BloqueioDia.dia_esta_bloqueado(data_nova, area, tipo_area)
+        if bloqueado:
+            motivo = bloqueio.MOTIVO if bloqueio and bloqueio.MOTIVO else 'bloqueado pelo gestor'
+            return jsonify({'erro': f'Dia bloqueado: {motivo}'}), 400
+
+        # A pessoa já está nesse dia?
+        if Teletrabalho.datas_teletrabalho_usuario(teletrabalho.USUARIO_ID, [data_nova],
+                                                   excluir_ids=[teletrabalho_id]):
+            return jsonify({'erro': 'A pessoa já tem teletrabalho neste dia.'}), 400
+
+        # Está de férias nesse dia?
+        if Teletrabalho.datas_ferias_usuario(teletrabalho.USUARIO_ID, [data_nova]):
+            return jsonify({'erro': 'A pessoa está de férias neste dia.'}), 400
+
+        limite, _ = calcular_limite_area(area, tipo_area)
         qtd_no_dia = Teletrabalho.contar_pessoas_dia(data_nova, area, tipo_area)
         if qtd_no_dia >= limite:
             return jsonify({'erro': f'Dia lotado ({qtd_no_dia}/{limite})'}), 400
 
-        # Validar 5 dias corridos (se for o tipo)
         if teletrabalho.TIPO_PERIODO == 'CINCO_DIAS_CORRIDOS':
             outros_dias = Teletrabalho.query.filter(
                 Teletrabalho.USUARIO_ID == teletrabalho.USUARIO_ID,
                 Teletrabalho.MES_REFERENCIA == mes_referencia,
                 Teletrabalho.TIPO_PERIODO == 'CINCO_DIAS_CORRIDOS',
+                Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
                 Teletrabalho.STATUS == 'APROVADO',
                 Teletrabalho.DELETED_AT.is_(None),
                 Teletrabalho.ID != teletrabalho_id
             ).all()
             datas_mes = [d.DATA_TELETRABALHO for d in outros_dias] + [data_nova]
-
             valido, msg = Teletrabalho.validar_cinco_dias_corridos(
-                teletrabalho.USUARIO_ID,
-                datas_mes,
-                mes_referencia,
-                excluir_ids=[teletrabalho_id]
+                teletrabalho.USUARIO_ID, datas_mes, mes_referencia, excluir_ids=[teletrabalho_id]
             )
             if not valido:
                 return jsonify({'erro': msg}), 400
 
         elif teletrabalho.TIPO_PERIODO == 'TRES_CONSECUTIVOS':
             valido, msg = Teletrabalho.validar_tres_consecutivos(
-                teletrabalho.USUARIO_ID,
-                [data_nova],
-                mes_referencia,
-                excluir_ids=[teletrabalho_id]
+                teletrabalho.USUARIO_ID, [data_nova], mes_referencia, excluir_ids=[teletrabalho_id]
             )
             if not valido:
                 return jsonify({'erro': msg}), 400
 
-        # ✅ ATUALIZAR DATA
         data_antiga_str = data_antiga.strftime('%d/%m/%Y')
         data_nova_str_br = data_nova.strftime('%d/%m/%Y')
 
         teletrabalho.DATA_TELETRABALHO = data_nova
         teletrabalho.UPDATED_AT = datetime.utcnow()
-
-        # ✅ COMMIT PRIMEIRO
         db.session.commit()
 
-        # ✅ LOG DE AUDITORIA DEPOIS DO COMMIT (para evitar rollback)
         try:
             registrar_log(
                 acao='editar',
@@ -2353,13 +2257,9 @@ def mover_pessoa():
                 descricao=f'{nivel_acesso.upper()} moveu {teletrabalho.usuario.NOME} de {data_antiga_str} para {data_nova_str_br}'
             )
         except Exception as log_error:
-            # Se falhar o log, não importa - o dado já foi salvo
             print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
 
-        return jsonify({
-            'sucesso': True,
-            'mensagem': f'Movido para {data_nova_str_br}'
-        })
+        return jsonify({'sucesso': True, 'mensagem': f'Movido para {data_nova_str_br}'})
 
     except Exception as e:
         db.session.rollback()
@@ -2426,177 +2326,194 @@ def marcar_ferias():
         return redirect(url_for('teletrabalho.index'))
 
 
+def _montar_calendario_ferias(usuario_id, mes_referencia):
+    """
+    Monta os dias do mês para as telas de férias (usuário e gestor).
+    Mesmas chaves nas duas telas: ja_marcado_ferias / ja_marcado_teletrabalho.
+    """
+    ano = int(mes_referencia[:4])
+    mes = int(mes_referencia[4:])
+    primeiro_dia = date(ano, mes, 1)
+
+    info_dias = montar_info_dias_mes(ano, mes)
+
+    registros = Teletrabalho.query.filter(
+        Teletrabalho.USUARIO_ID == usuario_id,
+        Teletrabalho.MES_REFERENCIA == mes_referencia,
+        Teletrabalho.TIPO_MARCACAO.in_(['FERIAS', 'TELETRABALHO']),
+        Teletrabalho.DELETED_AT.is_(None)
+    ).all()
+
+    datas_ferias = set()
+    datas_teletrabalho = set()
+    for r in registros:
+        if r.TIPO_MARCACAO == 'FERIAS':
+            datas_ferias.add(r.DATA_TELETRABALHO)
+        elif r.STATUS == 'APROVADO':
+            datas_teletrabalho.add(r.DATA_TELETRABALHO)
+
+    dias = []
+    for data_atual in sorted(info_dias.keys()):
+        info = info_dias[data_atual]
+        dias.append({
+            'data': data_atual.strftime('%Y-%m-%d'),
+            'dia': data_atual.day,
+            'eh_util': info['eh_util'],
+            'feriado': info['feriado'] if not info['eh_util'] else None,
+            'ja_marcado_ferias': data_atual in datas_ferias,
+            'ja_marcado_teletrabalho': data_atual in datas_teletrabalho
+        })
+
+    return {
+        'sucesso': True,
+        'dias': dias,
+        'primeiro_dia_grid': (primeiro_dia.weekday() + 1) % 7
+    }
+
+
+def _validar_datas_ferias(usuario_id, datas, permitir_meses_passados):
+    """Validação comum das férias. Retorna (True, None) ou (False, mensagem)."""
+    if not datas:
+        return False, 'Selecione pelo menos um dia'
+
+    mes_atual = date.today().strftime('%Y%m')
+    for d in datas:
+        if not permitir_meses_passados and d.strftime('%Y%m') < mes_atual:
+            return False, f'Não é possível marcar férias em meses anteriores ({d.strftime("%d/%m/%Y")}).'
+        if not eh_dia_util(d):
+            return False, f'{d.strftime("%d/%m/%Y")} não é dia útil ({motivo_dia_nao_util(d)}).'
+
+    conflitos = Teletrabalho.datas_teletrabalho_usuario(usuario_id, datas)
+    if conflitos:
+        return False, ('Já existe teletrabalho marcado em: '
+                       + ', '.join(d.strftime('%d/%m/%Y') for d in conflitos)
+                       + '. Cancele esses dias de teletrabalho antes de marcar as férias.')
+    return True, None
+
+
+def _gravar_ferias(usuario_id, datas, area, observacao):
+    """Grava os dias de férias que ainda não existem. Retorna a quantidade criada."""
+    ja_existentes = set(Teletrabalho.datas_ferias_usuario(usuario_id, datas))
+    criados = 0
+    for data_ferias in sorted(set(datas)):
+        if data_ferias in ja_existentes:
+            continue
+        db.session.add(Teletrabalho(
+            USUARIO_ID=usuario_id,
+            DATA_TELETRABALHO=data_ferias,
+            MES_REFERENCIA=data_ferias.strftime('%Y%m'),
+            AREA=area,
+            TIPO_AREA='superintendencia',
+            STATUS='APROVADO',
+            TIPO_PERIODO='FERIAS',
+            TIPO_MARCACAO='FERIAS',
+            OBSERVACAO=observacao,
+            APROVADO_POR=current_user.id,
+            APROVADO_EM=datetime.now()
+        ))
+        criados += 1
+    return criados
+
+
 @teletrabalho_bp.route('/ferias/calendario/<mes_referencia>', methods=['GET'])
 @login_required
 def ferias_calendario(mes_referencia):
     """Retorna dados do calendário para marcação de férias via AJAX"""
     try:
         usuario = Usuario.query.get(current_user.id)
-        empregado = usuario.empregado
+        if not usuario.empregado:
+            return jsonify({'sucesso': False, 'erro': 'Sem vínculo com empregado'}), 403
 
-        if not empregado:
-            return jsonify({'erro': 'Sem vínculo com empregado'}), 403
+        if not mes_referencia_valido(mes_referencia):
+            return jsonify({'sucesso': False, 'erro': 'Mês de referência inválido'}), 400
 
-        ano = int(mes_referencia[:4])
-        mes = int(mes_referencia[4:])
-
-        primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
-        primeiro_dia_grid = (primeiro_dia.weekday() + 1) % 7
-
-        # Buscar férias já marcadas
-        ferias_marcadas = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == current_user.id,
-            Teletrabalho.MES_REFERENCIA == mes_referencia,
-            Teletrabalho.TIPO_MARCACAO == 'FERIAS',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        datas_ferias = [f.DATA_TELETRABALHO.strftime('%Y-%m-%d') for f in ferias_marcadas]
-
-        # Buscar teletrabalhos já marcados
-        teletrabalhos = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == current_user.id,
-            Teletrabalho.MES_REFERENCIA == mes_referencia,
-            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
-            Teletrabalho.STATUS == 'APROVADO',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        datas_teletrabalho = [t.DATA_TELETRABALHO.strftime('%Y-%m-%d') for t in teletrabalhos]
-
-        # Montar lista de dias
-        dias = []
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
-            data_str = data_atual.strftime('%Y-%m-%d')
-            eh_util = Feriado.eh_dia_util(data_atual)
-            feriado = Feriado.obter_feriado(data_atual)
-
-            dias.append({
-                'data': data_str,
-                'dia': data_atual.day,
-                'eh_util': eh_util,
-                'feriado': feriado.DS_FERIADO if feriado else None,
-                # Mesmas chaves usadas pelo front (marcar_ferias.html)
-                'ja_marcado_ferias': data_str in datas_ferias,
-                'ja_marcado_teletrabalho': data_str in datas_teletrabalho
-            })
-
-            data_atual += timedelta(days=1)
-
-        return jsonify({
-            'sucesso': True,
-            'dias': dias,
-            'primeiro_dia_grid': primeiro_dia_grid
-        })
+        return jsonify(_montar_calendario_ferias(current_user.id, mes_referencia))
 
     except Exception as e:
         print(f"[ERRO] ferias_calendario: {str(e)}")
         import traceback
         traceback.print_exc()
-        return jsonify({'erro': str(e)}), 500
+        return jsonify({'sucesso': False, 'erro': str(e)}), 500
 
 
 @teletrabalho_bp.route('/ferias/salvar', methods=['POST'])
 @login_required
 def salvar_ferias():
-    """Salva marcação de férias"""
+    """Salva marcação de férias do próprio usuário"""
     try:
         usuario = Usuario.query.get(current_user.id)
         empregado = usuario.empregado
 
         if not empregado:
-            return jsonify({'erro': 'Sem vínculo com empregado'}), 403
+            return jsonify({'sucesso': False, 'erro': 'Sem vínculo com empregado'}), 403
 
-        data = request.get_json()
-        datas_str = data.get('datas', [])
+        dados = request.get_json(silent=True) or {}
+        datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in dados.get('datas', [])]
 
-        if not datas_str:
-            return jsonify({'erro': 'Selecione pelo menos um dia'}), 400
+        valido, msg = _validar_datas_ferias(current_user.id, datas, permitir_meses_passados=False)
+        if not valido:
+            return jsonify({'sucesso': False, 'erro': msg}), 400
 
-        area = empregado.sgSuperintendencia
-        tipo_area = 'superintendencia'
-
-        datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in datas_str]
-
-        # Validar se já tem teletrabalho marcado
-        teletrabalhos_conflito = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == current_user.id,
-            Teletrabalho.DATA_TELETRABALHO.in_(datas),
-            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        if teletrabalhos_conflito:
-            datas_conflito = [t.DATA_TELETRABALHO.strftime('%d/%m/%Y') for t in teletrabalhos_conflito]
-            return jsonify({
-                'erro': f'Você já tem teletrabalho marcado em: {", ".join(datas_conflito)}'
-            }), 400
-
-        # Salvar férias
-        for data_ferias in datas:
-            # Verificar se já existe
-            existe = Teletrabalho.query.filter(
-                Teletrabalho.USUARIO_ID == current_user.id,
-                Teletrabalho.DATA_TELETRABALHO == data_ferias,
-                Teletrabalho.TIPO_MARCACAO == 'FERIAS',
-                Teletrabalho.DELETED_AT.is_(None)
-            ).first()
-
-            if not existe:
-                ferias = Teletrabalho(
-                    USUARIO_ID=current_user.id,
-                    DATA_TELETRABALHO=data_ferias,
-                    MES_REFERENCIA=data_ferias.strftime('%Y%m'),
-                    AREA=area,
-                    TIPO_AREA=tipo_area,
-                    STATUS='APROVADO',
-                    TIPO_PERIODO='FERIAS',
-                    TIPO_MARCACAO='FERIAS',  # ✅ IMPORTANTE
-                    OBSERVACAO='Férias marcadas pelo usuário',
-                    APROVADO_POR=current_user.id,
-                    APROVADO_EM=datetime.now()
-                )
-                db.session.add(ferias)
-
+        criados = _gravar_ferias(current_user.id, datas, empregado.sgSuperintendencia,
+                                 'Férias marcadas pelo usuário')
         db.session.commit()
+
+        try:
+            registrar_log(
+                acao='criar',
+                entidade='ferias',
+                entidade_id=0,
+                descricao=f'Usuário marcou {criados} dia(s) de férias: '
+                          + ', '.join(d.strftime('%d/%m/%Y') for d in sorted(datas))
+            )
+        except Exception as log_error:
+            print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
 
         return jsonify({
             'sucesso': True,
-            'mensagem': f'{len(datas)} dia(s) de férias marcado(s)!'
+            'mensagem': f'{criados} dia(s) de férias marcado(s)!'
         })
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({'erro': str(e)}), 500
+        return jsonify({'sucesso': False, 'erro': str(e)}), 500
 
 
 @teletrabalho_bp.route('/ferias/excluir/<int:id>', methods=['POST'])
 @login_required
 def excluir_ferias(id):
-    """Exclui marcação de férias"""
+    """Exclui marcação de férias do próprio usuário"""
     try:
-        ferias = Teletrabalho.query.get_or_404(id)
+        ferias = Teletrabalho.query.get(id)
+
+        if not ferias or ferias.DELETED_AT is not None:
+            return jsonify({'sucesso': False, 'erro': 'Registro não encontrado'}), 404
 
         if ferias.USUARIO_ID != current_user.id:
-            return jsonify({'erro': 'Sem permissão'}), 403
+            return jsonify({'sucesso': False, 'erro': 'Sem permissão'}), 403
 
         if ferias.TIPO_MARCACAO != 'FERIAS':
-            return jsonify({'erro': 'Não é registro de férias'}), 400
+            return jsonify({'sucesso': False, 'erro': 'Não é registro de férias'}), 400
 
+        data_removida = ferias.DATA_TELETRABALHO
         ferias.DELETED_AT = datetime.utcnow()
         db.session.commit()
 
-        return jsonify({
-            'sucesso': True,
-            'mensagem': 'Férias removidas!'
-        })
+        try:
+            registrar_log(
+                acao='excluir',
+                entidade='ferias',
+                entidade_id=id,
+                descricao=f'Usuário removeu férias de {data_removida.strftime("%d/%m/%Y")}'
+            )
+        except Exception as log_error:
+            print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
+
+        return jsonify({'sucesso': True, 'mensagem': 'Férias removidas!'})
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({'erro': str(e)}), 500
+        return jsonify({'sucesso': False, 'erro': str(e)}), 500
 
 
 @teletrabalho_bp.route('/admin/marcar-ferias', methods=['GET'])
@@ -2678,88 +2595,27 @@ def admin_ferias_calendario(usuario_id, mes_referencia):
     usuario_logado = Usuario.query.get(current_user.id)
 
     if not eh_gestor_ou_admin(usuario_logado):
-        return jsonify({'erro': 'Sem permissão'}), 403
+        return jsonify({'sucesso': False, 'erro': 'Sem permissão'}), 403
 
     try:
-        # Buscar usuário alvo
-        usuario_alvo = Usuario.query.get_or_404(usuario_id)
-        empregado = usuario_alvo.empregado
+        if not mes_referencia_valido(mes_referencia):
+            return jsonify({'sucesso': False, 'erro': 'Mês de referência inválido'}), 400
 
-        if not empregado:
-            return jsonify({'erro': 'Usuário sem vínculo com empregado'}), 404
+        usuario_alvo = Usuario.query.get(usuario_id)
+        if not usuario_alvo or not usuario_alvo.empregado:
+            return jsonify({'sucesso': False, 'erro': 'Usuário não encontrado ou sem vínculo com empregado'}), 404
 
-        # Validar permissão de área (gerente só pode marcar da sua área)
-        nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario_logado)
+        permitido, msg = gerente_pode_acessar_area(usuario_logado, usuario_alvo.empregado.sgSuperintendencia)
+        if not permitido:
+            return jsonify({'sucesso': False, 'erro': msg}), 403
 
-        if nivel_acesso == 'gerente':
-            if not usuario_logado.empregado:
-                return jsonify({'erro': 'Gerente sem vínculo de empregado'}), 403
-
-            area_gerente = usuario_logado.empregado.sgSuperintendencia
-
-            if empregado.sgSuperintendencia != area_gerente:
-                return jsonify({'erro': 'Você só pode marcar férias de usuários da sua área'}), 403
-
-        ano = int(mes_referencia[:4])
-        mes = int(mes_referencia[4:])
-
-        primeiro_dia = date(ano, mes, 1)
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
-        primeiro_dia_grid = (primeiro_dia.weekday() + 1) % 7
-
-        # Buscar férias já marcadas
-        ferias_marcadas = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == usuario_id,
-            Teletrabalho.MES_REFERENCIA == mes_referencia,
-            Teletrabalho.TIPO_MARCACAO == 'FERIAS',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        datas_ferias = [f.DATA_TELETRABALHO.strftime('%Y-%m-%d') for f in ferias_marcadas]
-
-        # Buscar teletrabalhos já marcados
-        teletrabalhos_marcados = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == usuario_id,
-            Teletrabalho.MES_REFERENCIA == mes_referencia,
-            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
-            Teletrabalho.STATUS == 'APROVADO',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        datas_teletrabalho = [t.DATA_TELETRABALHO.strftime('%Y-%m-%d') for t in teletrabalhos_marcados]
-
-        # Montar lista de dias
-        dias = []
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
-            data_str = data_atual.strftime('%Y-%m-%d')
-            eh_util = Feriado.eh_dia_util(data_atual)
-            feriado = Feriado.obter_feriado(data_atual)
-
-            dias.append({
-                'data': data_str,
-                'dia': data_atual.day,
-                'eh_util': eh_util,
-                'feriado': feriado.DS_FERIADO if feriado else None,
-                'ja_marcado_ferias': data_str in datas_ferias,
-                'ja_marcado_teletrabalho': data_str in datas_teletrabalho
-            })
-
-            data_atual += timedelta(days=1)
-
-        # ✅ IMPORTANTE: RETORNAR JSON COM SUCESSO
-        return jsonify({
-            'sucesso': True,
-            'dias': dias,
-            'primeiro_dia_grid': primeiro_dia_grid
-        })
+        return jsonify(_montar_calendario_ferias(usuario_id, mes_referencia))
 
     except Exception as e:
         print(f"[ERRO] admin_ferias_calendario: {str(e)}")
         import traceback
         traceback.print_exc()
-        return jsonify({'erro': str(e)}), 500
+        return jsonify({'sucesso': False, 'erro': str(e)}), 500
 
 
 @teletrabalho_bp.route('/admin/marcar-ferias/salvar', methods=['POST'])
@@ -2769,79 +2625,31 @@ def admin_salvar_ferias():
     usuario_logado = Usuario.query.get(current_user.id)
 
     if not eh_gestor_ou_admin(usuario_logado):
-        return jsonify({'erro': 'Sem permissão'}), 403
+        return jsonify({'sucesso': False, 'erro': 'Sem permissão'}), 403
 
     try:
-        data = request.get_json()
-        usuario_id = int(data.get('usuario_id'))
-        datas_str = data.get('datas', [])
+        dados = request.get_json(silent=True) or {}
+        usuario_id = int(dados.get('usuario_id'))
+        datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in dados.get('datas', [])]
 
-        if not datas_str:
-            return jsonify({'erro': 'Selecione pelo menos um dia'}), 400
+        usuario_alvo = Usuario.query.get(usuario_id)
+        if not usuario_alvo or not usuario_alvo.empregado:
+            return jsonify({'sucesso': False, 'erro': 'Usuário não encontrado ou sem vínculo com empregado'}), 404
 
-        # Buscar usuário alvo
-        usuario_alvo = Usuario.query.get_or_404(usuario_id)
-        empregado = usuario_alvo.empregado
+        area = usuario_alvo.empregado.sgSuperintendencia
 
-        if not empregado:
-            return jsonify({'erro': 'Usuário sem vínculo com empregado'}), 404
+        permitido, msg = gerente_pode_acessar_area(usuario_logado, area)
+        if not permitido:
+            return jsonify({'sucesso': False, 'erro': msg}), 403
 
-        # Validar permissão de área
+        # Gestor pode lançar férias retroativas
+        valido, msg = _validar_datas_ferias(usuario_id, datas, permitir_meses_passados=True)
+        if not valido:
+            return jsonify({'sucesso': False, 'erro': msg}), 400
+
         nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario_logado)
-
-        if nivel_acesso == 'gerente':
-            if not usuario_logado.empregado:
-                return jsonify({'erro': 'Sem vínculo com empregado'}), 403
-
-            area_gerente = usuario_logado.empregado.sgSuperintendencia
-
-            if empregado.sgSuperintendencia != area_gerente:
-                return jsonify({'erro': 'Você só pode marcar férias de usuários da sua área'}), 403
-
-        area = empregado.sgSuperintendencia
-        tipo_area = 'superintendencia'
-
-        datas = [datetime.strptime(d, '%Y-%m-%d').date() for d in datas_str]
-
-        # Validar conflito com teletrabalho
-        teletrabalhos_conflito = Teletrabalho.query.filter(
-            Teletrabalho.USUARIO_ID == usuario_id,
-            Teletrabalho.DATA_TELETRABALHO.in_(datas),
-            Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
-            Teletrabalho.DELETED_AT.is_(None)
-        ).all()
-
-        if teletrabalhos_conflito:
-            datas_conflito = [t.DATA_TELETRABALHO.strftime('%d/%m/%Y') for t in teletrabalhos_conflito]
-            return jsonify({
-                'erro': f'Usuário já tem teletrabalho marcado em: {", ".join(datas_conflito)}'
-            }), 400
-
-        # Salvar férias
-        for data_ferias in datas:
-            existe = Teletrabalho.query.filter(
-                Teletrabalho.USUARIO_ID == usuario_id,
-                Teletrabalho.DATA_TELETRABALHO == data_ferias,
-                Teletrabalho.TIPO_MARCACAO == 'FERIAS',
-                Teletrabalho.DELETED_AT.is_(None)
-            ).first()
-
-            if not existe:
-                ferias = Teletrabalho(
-                    USUARIO_ID=usuario_id,
-                    DATA_TELETRABALHO=data_ferias,
-                    MES_REFERENCIA=data_ferias.strftime('%Y%m'),
-                    AREA=area,
-                    TIPO_AREA=tipo_area,
-                    STATUS='APROVADO',
-                    TIPO_PERIODO='FERIAS',
-                    TIPO_MARCACAO='FERIAS',
-                    OBSERVACAO=f'[{nivel_acesso.upper()}] Férias marcadas por {usuario_logado.NOME}',
-                    APROVADO_POR=current_user.id,
-                    APROVADO_EM=datetime.now()
-                )
-                db.session.add(ferias)
-
+        criados = _gravar_ferias(usuario_id, datas, area,
+                                 f'[{nivel_acesso.upper()}] Férias marcadas por {usuario_logado.NOME}')
         db.session.commit()
 
         try:
@@ -2849,19 +2657,19 @@ def admin_salvar_ferias():
                 acao='criar',
                 entidade='ferias',
                 entidade_id=0,
-                descricao=f'{nivel_acesso.upper()} marcou {len(datas)} dia(s) de férias para {usuario_alvo.NOME}'
+                descricao=f'{nivel_acesso.upper()} marcou {criados} dia(s) de férias para {usuario_alvo.NOME}'
             )
-        except:
-            pass
+        except Exception as log_error:
+            print(f"[AVISO] Erro ao registrar log (não afeta a operação): {log_error}")
 
         return jsonify({
             'sucesso': True,
-            'mensagem': f'{len(datas)} dia(s) de férias marcado(s) para {usuario_alvo.NOME}!'
+            'mensagem': f'{criados} dia(s) de férias marcado(s) para {usuario_alvo.NOME}!'
         })
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({'erro': str(e)}), 500
+        return jsonify({'sucesso': False, 'erro': str(e)}), 500
 
 
 # ==================== BLOQUEIO DE DIAS ====================
@@ -2880,25 +2688,17 @@ def listar_bloqueios():
         mes_ref = request.args.get('mes_ref')
         area_filtro = request.args.get('area')
 
-        # Determinar área do filtro
-        if not area_filtro:
-            nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario)
-            if nivel_acesso == 'gerente':
-                if usuario.empregado:
-                    area_filtro = usuario.empregado.sgSuperintendencia
-                else:
-                    flash('Você não está vinculado a nenhuma área.', 'warning')
-                    return redirect(url_for('teletrabalho.index'))
+        # Gerente vê SEMPRE só a própria área (ignora ?area= da URL)
+        if not pode_ver_todas_areas(usuario):
+            area_filtro = area_do_usuario(usuario)
+            if not area_filtro:
+                flash('Você não está vinculado a nenhuma área.', 'warning')
+                return redirect(url_for('teletrabalho.index'))
 
-        # ✅ NOVA LÓGICA: Query na nova tabela
         query = BloqueioDia.query.filter(
             BloqueioDia.DELETED_AT.is_(None)
         )
-
-        # Filtrar por área se for gerente
-        if not pode_ver_todas_areas(usuario) and area_filtro:
-            query = query.filter(BloqueioDia.AREA == area_filtro)
-        elif area_filtro:
+        if area_filtro:
             query = query.filter(BloqueioDia.AREA == area_filtro)
 
         # Filtrar por mês se especificado
@@ -3010,6 +2810,31 @@ def adicionar_bloqueio():
                 mensagem += f' ({bloqueios_existentes} dia(s) já estavam bloqueados)'
 
             flash(mensagem, 'success')
+
+            # Avisar quem JÁ estava com teletrabalho nos dias bloqueados
+            # (os registros são mantidos; o gestor decide se move ou cancela)
+            ja_marcados = Teletrabalho.query.filter(
+                Teletrabalho.DATA_TELETRABALHO.in_(datas),
+                Teletrabalho.AREA == area,
+                Teletrabalho.TIPO_AREA == tipo_area,
+                Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
+                Teletrabalho.STATUS == 'APROVADO',
+                Teletrabalho.DELETED_AT.is_(None)
+            ).order_by(Teletrabalho.DATA_TELETRABALHO).all()
+            if ja_marcados:
+                por_dia = {}
+                for t in ja_marcados:
+                    por_dia.setdefault(t.DATA_TELETRABALHO, []).append(
+                        t.usuario.NOME if t.usuario else 'Desconhecido'
+                    )
+                detalhes = '; '.join(
+                    f"{d.strftime('%d/%m')}: {', '.join(nomes)}" for d, nomes in sorted(por_dia.items())
+                )
+                flash(
+                    'Atenção: já havia teletrabalho marcado nos dias bloqueados. '
+                    f'Mova ou cancele no Calendário Visual. ({detalhes})',
+                    'warning'
+                )
             return redirect(url_for('teletrabalho.listar_bloqueios'))
 
         except Exception as e:
@@ -3049,11 +2874,23 @@ def adicionar_bloqueio():
         return redirect(url_for('teletrabalho.index'))
 
 
+@teletrabalho_bp.route('/bloqueios/calendario/<mes_referencia>')
 @teletrabalho_bp.route('/bloqueios/calendario/<mes_referencia>/<area>/<tipo_area>')
 @login_required
-def bloqueios_calendario(mes_referencia, area, tipo_area):
-    """Retorna calendário para tela de bloqueios (JSON)"""
+def bloqueios_calendario(mes_referencia, area=None, tipo_area=None):
+    """
+    Retorna calendário para tela de bloqueios (JSON).
+    Aceita a área na URL (/<mes>/<area>/<tipo>) ou na querystring (?area=&tipo_area=),
+    que é o formato usado pela tela adicionar_bloqueio.html.
+    """
+    area = area or request.args.get('area')
+    tipo_area = tipo_area or request.args.get('tipo_area', 'superintendencia')
     try:
+        if not area:
+            return jsonify({'erro': 'Informe a área'}), 400
+        if not mes_referencia_valido(mes_referencia):
+            return jsonify({'erro': 'Mês de referência inválido'}), 400
+
         usuario = Usuario.query.get(current_user.id)
         if not eh_gestor_ou_admin(usuario):
             return jsonify({'erro': 'Acesso negado'}), 403
@@ -3072,8 +2909,7 @@ def bloqueios_calendario(mes_referencia, area, tipo_area):
         primeiro_dia = date(ano, mes, 1)
         ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
 
-        # ✅ CORREÇÃO: Usar PAR_TB020_CALENDARIO
-        calendario_info = Calendario.carregar_info_mes(ano, mes)
+        info_dias = montar_info_dias_mes(ano, mes)
 
         # Buscar bloqueios
         bloqueios = BloqueioDia.listar_bloqueios_mes(mes_referencia, area, tipo_area)
@@ -3096,38 +2932,20 @@ def bloqueios_calendario(mes_referencia, area, tipo_area):
                 teletrabalhos_por_dia[data_str] = 0
             teletrabalhos_por_dia[data_str] += 1
 
-        # Montar dias
+        # Montar dias (dias úteis + feriados em 2 consultas)
         dias = []
-        data_atual = primeiro_dia
-
-        while data_atual <= ultimo_dia:
+        for data_atual in sorted(info_dias.keys()):
             data_str = data_atual.strftime('%Y-%m-%d')
-
-            # ✅ Usar PAR_TB020_CALENDARIO
-            info_dia = calendario_info.get(data_atual)
-            if info_dia is not None:
-                eh_util = info_dia['eh_util']
-            else:
-                eh_util = Feriado.eh_dia_util(data_atual)
-
-            feriado_obj = Feriado.obter_feriado(data_atual)
-            feriado_texto = None
-            if feriado_obj:
-                feriado_texto = feriado_obj.DS_FERIADO
-            elif not eh_util and data_atual.weekday() < 5:
-                feriado_texto = 'Ponto Facultativo / Não Útil'
-
+            info = info_dias[data_atual]
             dias.append({
                 'data': data_str,
                 'dia': data_atual.day,
-                'eh_util': eh_util,
+                'eh_util': info['eh_util'],
                 'ja_bloqueado': data_str in datas_bloqueadas,
                 'motivo_bloqueio': datas_bloqueadas.get(data_str, ''),
                 'qtd_teletrabalhos': teletrabalhos_por_dia.get(data_str, 0),
-                'feriado': feriado_texto
+                'feriado': info['feriado']
             })
-
-            data_atual += timedelta(days=1)
 
         return jsonify({
             'sucesso': True,
@@ -3191,59 +3009,58 @@ def excluir_bloqueio(id):
 @login_required
 def exportar_pdf(mes_referencia):
     """Exporta a visualização geral para PDF"""
+    try:
+        return _gerar_pdf_visualizacao(mes_referencia)
+    except Exception as e:
+        flash(f'Erro ao exportar PDF: {str(e)}', 'danger')
+        return redirect(url_for('teletrabalho.visualizacao_geral'))
+
+
+def _gerar_pdf_visualizacao(mes_referencia):
+    if not mes_referencia_valido(mes_referencia):
+        flash('Mês de referência inválido.', 'warning')
+        return redirect(url_for('teletrabalho.visualizacao_geral'))
+
     usuario = Usuario.query.get(current_user.id)
-    empregado = usuario.empregado
 
-    # Determinar área (similar à visualizacao_geral)
-    nivel_acesso = verificar_nivel_acesso_teletrabalho(usuario)
+    # Permissão: admin/moderador escolhem a área; gerente e usuário só a própria
+    area = resolver_area_consulta(usuario, request.args.get('area'))
+    if not area:
+        flash('Área não identificada.', 'warning')
+        return redirect(url_for('teletrabalho.index'))
 
-    if nivel_acesso == 'gerente':
-        if usuario.empregado and usuario.empregado.sgSuperintendencia:
-            area = usuario.empregado.sgSuperintendencia
-        else:
-            flash('Você não está vinculado a nenhuma área.', 'warning')
-            return redirect(url_for('teletrabalho.index'))
-    else:
-        area = request.args.get('area', empregado.sgSuperintendencia if empregado else None)
-        if not area:
-            flash('Área não identificada.', 'warning')
-            return redirect(url_for('teletrabalho.index'))
-
-    # Buscar dados (reutilizar lógica da visualizacao_geral)
     ano = int(mes_referencia[:4])
     mes = int(mes_referencia[4:])
-    primeiro_dia = date(ano, mes, 1)
-    ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
-    meses_pt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-                'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-    nome_mes = f"{meses_pt[mes - 1]} de {ano}"
+    nome_mes = nome_mes_extenso(ano, mes)
 
+    info_dias = montar_info_dias_mes(ano, mes)
+
+    # Só TELETRABALHO (férias não aparecem como teletrabalho)
     teletrabalhos = Teletrabalho.query.join(
         Usuario, Teletrabalho.USUARIO_ID == Usuario.ID
     ).filter(
         Teletrabalho.MES_REFERENCIA == mes_referencia,
         Teletrabalho.AREA == area,
+        Teletrabalho.TIPO_MARCACAO == 'TELETRABALHO',
         Teletrabalho.STATUS == 'APROVADO',
         Teletrabalho.DELETED_AT.is_(None)
     ).all()
 
+    dias_semana_pt = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
     dias_organizados = {}
-    data_atual = primeiro_dia
-    while data_atual <= ultimo_dia:
-        data_str = data_atual.strftime('%Y-%m-%d')
-        dias_organizados[data_str] = {
+    for data_atual in sorted(info_dias.keys()):
+        dias_organizados[data_atual.strftime('%Y-%m-%d')] = {
             'data': data_atual,
-            'dia_semana': ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'][data_atual.weekday()],
+            'dia_semana': dias_semana_pt[data_atual.weekday()],
             'pessoas': []
         }
-        data_atual += timedelta(days=1)
 
     for tele in teletrabalhos:
         data_str = tele.DATA_TELETRABALHO.strftime('%Y-%m-%d')
         if data_str in dias_organizados:
-            nome_completo = tele.usuario.NOME
+            nome_completo = tele.usuario.NOME if tele.usuario else 'Desconhecido'
             partes = nome_completo.split()
-            nome_abreviado = f"{partes[0]} {partes[1][0]}." if len(partes) >= 2 else partes[0]
+            nome_abreviado = f"{partes[0]} {partes[1][0]}." if len(partes) >= 2 else (partes[0] if partes else nome_completo)
             dias_organizados[data_str]['pessoas'].append({
                 'nome': nome_abreviado,
                 'tipo_periodo': tele.TIPO_PERIODO
