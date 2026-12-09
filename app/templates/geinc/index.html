@@ -1,511 +1,182 @@
 {% extends "base.html" %}
 
 {% block content %}
-<!-- Hero Section -->
-<div class="hero-section text-center mb-5 fade-in {% if current_user.perfil == 'admin' or current_user.perfil == 'moderador' %}with-stats{% else %}user-normal{% endif %}">
-    <div class="hero-content">
-        <h1 class="display-4 fw-bold mb-3">Portal GEINC</h1>
-        <p class="lead mb-4">Gerência de Informações, Controles e Apoio Operacional</p>
+<div id="portalInicio">
 
-        {% if current_user.perfil == 'admin' or current_user.perfil == 'moderador' %}
-        <div class="hero-stats row g-4 mt-4">
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <i class="fas fa-desktop fa-2x mb-2"></i>
-                    <h3 class="counter" data-target="12">0</h3>
-                    <p class="text-muted">Sistemas Ativos</p>
-                </div>
+    <!-- ============================================================ -->
+    <!-- TOPO: saudação + números (tudo vem de pagina, montado no backend) -->
+    <!-- ============================================================ -->
+    <section class="pi-hero fade-in">
+        <div class="pi-hero-deco pi-deco-1"></div>
+        <div class="pi-hero-deco pi-deco-2"></div>
+        <i class="fas fa-layer-group pi-hero-marca"></i>
+
+        <div class="pi-hero-grid">
+            <div class="pi-hero-texto">
+                <span class="pi-eyebrow"><i class="fas fa-circle"></i> Portal GEINC</span>
+                <h1 class="pi-saudacao">
+                    {{ pagina.saudacao }}{% if pagina.primeiro_nome %}, {{ pagina.primeiro_nome }}{% endif %}
+                </h1>
+                <p class="pi-data"><i class="far fa-calendar me-2"></i>{{ pagina.data_extenso }}</p>
+                <p class="pi-sub">Gerência de Informações, Controles e Apoio Operacional</p>
             </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <i class="fas fa-users fa-2x mb-2"></i>
-                    <h3 class="counter" data-target="{{ current_user.id + 50 }}">0</h3>
-                    <p class="text-muted">Usuários</p>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <i class="fas fa-chart-line fa-2x mb-2"></i>
-                    <h3 class="counter" data-target="98">0</h3>
-                    <span>%</span>
-                    <p class="text-muted">Disponibilidade</p>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="stat-card">
-                    <i class="fas fa-clock fa-2x mb-2"></i>
-                    <h3 id="current-time">00:00</h3>
-                    <p class="text-muted">Hora Atual</p>
-                </div>
+
+            <div class="pi-indicadores">
+                {% for ind in pagina.indicadores %}
+                {% if ind.url %}
+                <a class="pi-ind" href="{{ ind.url }}">
+                {% elif ind.filtro %}
+                <button type="button" class="pi-ind" data-filtro-atalho="{{ ind.filtro }}">
+                {% else %}
+                <div class="pi-ind">
+                {% endif %}
+                    <span class="pi-ind-icone"><i class="fas {{ ind.icone }}"></i></span>
+                    <span class="pi-ind-valor">
+                        {% if ind.valor is none %}<span title="Informação indisponível no momento">—</span>{% else %}{{ ind.valor }}{% endif %}
+                        {% if ind.complemento %}<small>{{ ind.complemento }}</small>{% endif %}
+                    </span>
+                    <span class="pi-ind-rotulo">{{ ind.rotulo }}</span>
+                    {% if ind.url or ind.filtro %}<i class="fas fa-arrow-right pi-ind-seta"></i>{% endif %}
+                {% if ind.url %}</a>{% elif ind.filtro %}</button>{% else %}</div>{% endif %}
+                {% endfor %}
             </div>
         </div>
-        {% endif %}
-    </div>
-</div>
+    </section>
 
-<!-- Busca Rápida -->
-<div class="search-section mb-5">
-    <div class="row justify-content-center">
-        <div class="col-md-6">
-            <div class="search-box">
-                <input type="text" id="searchSystems" class="form-control" placeholder="🔍 Buscar sistema...">
-            </div>
+    <!-- ============================================================ -->
+    <!-- BARRA FIXA: busca + navegação por categoria                     -->
+    <!-- ============================================================ -->
+    <div class="pi-barra" id="piBarra">
+        <div class="pi-busca">
+            <i class="fas fa-search pi-busca-icone"></i>
+            <input type="text" id="searchSystems" autocomplete="off"
+                   placeholder="Buscar aplicativo pelo nome, assunto ou área...">
+            <kbd class="pi-atalho" title="Atalho para a busca">/</kbd>
+            <button type="button" class="pi-limpar" id="piLimpar" title="Limpar busca">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
-    </div>
-</div>
-
-<!-- Sistemas Organizados por Categoria -->
-<div class="systems-section">
-    <!-- Categoria: Gestão Contábil -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-book"></i> Gestão Contábil
-        </h2>
-        <div class="row g-4">
-            <!-- Códigos Contábeis -->
-            <div class="col-md-4 system-item" data-name="códigos contábeis">
-                <div class="system-card">
-                    <div class="card-icon gradient-purple">
-                        <i class="fas fa-calculator"></i>
-                    </div>
-                    <h4>Códigos Contábeis</h4>
-                    <p class="text-muted">Gerenciamento de códigos contábeis do PDG</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('codigos_contabeis', '{{ url_for('codigo_contabil.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- FCO (Contas Contábeis) -->
-            <div class="col-md-4 system-item" data-name="fco contas contábeis sisgea x balancete">
-                <div class="system-card">
-                    <div class="card-icon gradient-teal">
-                        <i class="fas fa-balance-scale"></i>
-                    </div>
-                    <h4>FCO</h4>
-                    <p class="text-muted">Vinculação de contas ao FCO e conciliação SISGEA x Balancete</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('contas_contabeis', '{{ url_for('contas_contabeis.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Demonstrativos SUCOR -->
-            <div class="col-md-4 system-item" data-name="demonstrativos sucor">
-                <div class="system-card">
-                    <div class="card-icon gradient-blue">
-                        <i class="fas fa-chart-bar"></i>
-                    </div>
-                    <h4>Demonstrativos SUCOR</h4>
-                    <p class="text-muted">Comparação de demonstrativos entre períodos</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('demonstrativo_sucor.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
+        <div class="pi-chips" id="piChips">
+            <button type="button" class="pi-chip ativo" data-filtro="todos">
+                Todos <span>{{ pagina.total_aplicativos }}</span>
+            </button>
+            {% if pagina.total_novos %}
+            <button type="button" class="pi-chip pi-chip-novos" data-filtro="novos">
+                <i class="fas fa-star"></i> Novos <span>{{ pagina.total_novos }}</span>
+            </button>
+            {% endif %}
+            {% for cat in pagina.categorias %}
+            <button type="button" class="pi-chip" data-ir="{{ cat.chave }}" style="--cat: {{ cat.cor }}">
+                <i class="fas {{ cat.icone }}"></i> {{ cat.nome }} <span>{{ cat.aplicativos|length }}</span>
+            </button>
+            {% endfor %}
         </div>
     </div>
 
-    <!-- Categoria: Gestão Financeira -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-coins"></i> Gestão Financeira
-        </h2>
-        <div class="row g-4">
-            <!-- Depósitos Judiciais -->
-            <div class="col-md-4 system-item" data-name="depósitos judiciais">
-                <div class="system-card">
-                    <div class="card-icon gradient-orange">
-                        <i class="fas fa-gavel"></i>
-                    </div>
-                    <h4>Depósitos Judiciais</h4>
-                    <p class="text-muted">Gestão de depósitos judiciais SUFIN</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('depositos_judiciais.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Boletim Financeiro -->
-            <div class="col-md-4 system-item" data-name="boletim financeiro caixa execução natureza">
-                <div class="system-card">
-                    <div class="card-icon gradient-green">
-                        <i class="fas fa-file-invoice-dollar"></i>
-                    </div>
-                    <h4>Boletim Financeiro</h4>
-                    <p class="text-muted">Importação e controle do Boletim Financeiro mensal</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="{{ url_for('boletim_financeiro.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Custo de Oportunidade -->
-            <div class="col-md-4 system-item" data-name="custo oportunidade b3 di futuro">
-                <div class="system-card">
-                    <div class="card-icon gradient-cyan">
-                        <i class="fas fa-chart-area"></i>
-                    </div>
-                    <h4>Custo de Oportunidade</h4>
-                    <p class="text-muted">Importação automática de dados DI Futuro da B3</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="#"
-                           onclick="verificarAcesso('custo_oportunidade', '{{ url_for('custo_oportunidade.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Título CVS -->
-            <div class="col-md-4 system-item" data-name="título cvs resumo contrato">
-                <div class="system-card">
-                    <div class="card-icon gradient-orange">
-                        <i class="fas fa-file-invoice"></i>
-                    </div>
-                    <h4>Título CVS</h4>
-                    <p class="text-muted">Resumo de Títulos CVS por contrato e data</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="#"
-                           onclick="verificarAcesso('titulo_cvs', '{{ url_for('titulo_cvs.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Análise Financeira PF -->
-            <div class="col-md-4 system-item" data-name="análise financeira pf vpl execução extrajudicial">
-                <div class="system-card">
-                    <div class="card-icon gradient-blue">
-                        <i class="fas fa-home"></i>
-                    </div>
-                    <h4>Análise Financeira PF</h4>
-                    <p class="text-muted">VPL da execução extrajudicial de contratos PF</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="#"
-                           onclick="verificarAcesso('analise_financeira_pf', '{{ url_for('analise_financeira_pf.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
+    <!-- ============================================================ -->
+    <!-- ACESSADOS RECENTEMENTE (Auditoria V2)                           -->
+    <!-- ============================================================ -->
+    {% if pagina.recentes %}
+    <section class="pi-recentes" id="piRecentes">
+        <div class="pi-secao-topo">
+            <h2 class="pi-secao-titulo"><i class="fas fa-history me-2"></i>Acessados recentemente</h2>
+            <span class="pi-secao-nota">Seus últimos {{ pagina.dias_recentes }} dias</span>
         </div>
-    </div>
-
-    <!-- Categoria: Gestão de Contratos -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-file-contract"></i> Gestão de Contratos
-        </h2>
-        <div class="row g-4">
-            <!-- Assessoria de Cobranças -->
-            <div class="col-md-4 system-item" data-name="assessoria cobranças credenciamento">
-                <div class="system-card">
-                    <div class="card-icon gradient-green">
-                        <i class="fas fa-handshake"></i>
-                    </div>
-                    <h4>Assessoria de Cobranças</h4>
-                    <p class="text-muted">Credenciamento e avaliação de empresas</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('credenciamento', '{{ url_for('credenciamento.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
+        <div class="row g-3">
+            {% for rec in pagina.recentes %}
+            <div class="col-sm-6 col-lg-3">
+                <a class="pi-recente" href="{{ rec.url }}">
+                    <span class="pi-recente-icone {{ rec.gradiente }}"><i class="fas {{ rec.icone }}"></i></span>
+                    <span class="pi-recente-texto">
+                        <strong>{{ rec.nome }}</strong>
+                        <small>{{ rec.quando }} · {{ rec.acessos }} {{ 'acesso' if rec.acessos == 1 else 'acessos' }}</small>
+                    </span>
+                    <i class="fas fa-chevron-right pi-recente-seta"></i>
+                </a>
             </div>
-
-            <!-- SUMOV -->
-            <div class="col-md-4 system-item" data-name="sumov imóveis">
-                <div class="system-card">
-                    <div class="card-icon gradient-pink">
-                        <i class="fas fa-building"></i>
-                    </div>
-                    <h4>SUMOV</h4>
-                    <p class="text-muted">Gestão de contratos e imóveis</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('sumov', '{{ url_for('sumov.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Fatura Caixa -->
-            <div class="col-md-4 system-item" data-name="fatura caixa">
-                <div class="system-card">
-                    <div class="card-icon gradient-cyan">
-                        <i class="fas fa-file-invoice-dollar"></i>
-                    </div>
-                    <h4>Fatura Caixa</h4>
-                    <p class="text-muted">Gestão de faturas da Caixa Seguradora</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="{{ url_for('fatura_caixa.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Inclusão de Pendências -->
-            <div class="col-md-4 system-item" data-name="inclusão pendências caixa emgea">
-                <div class="system-card">
-                    <div class="card-icon gradient-pink">
-                        <i class="fas fa-building"></i>
-                    </div>
-                    <h4>Inclusão de Pendências</h4>
-                    <p class="text-muted">Gerenciamento de caixas EMGEA com pendências e retenções</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('sumov', '{{ url_for('caixa_emgea.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
+            {% endfor %}
         </div>
-    </div>
+    </section>
+    {% endif %}
 
-    <!-- NOVA CATEGORIA: Pendências -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-box"></i> Pendências CAIXA
-        </h2>
-        <div class="row g-4">
-            <!-- Cobrados vs Retidos -->
-            <div class="col-md-4 system-item" data-name="cobrados retidos pendências">
-                <div class="system-card">
-                    <div class="card-icon gradient-red">
-                        <i class="fas fa-balance-scale"></i>
-                    </div>
-                    <h4>Cobrados vs Retidos</h4>
-                    <p class="text-muted">Comparação de pendências e valores retidos</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('pendencia_retencao.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
+    <!-- ============================================================ -->
+    <!-- APLICATIVOS POR CATEGORIA                                       -->
+    <!-- ============================================================ -->
+    <div class="systems-section">
+        {% for cat in pagina.categorias %}
+        <section class="category-section pi-categoria" id="cat-{{ cat.chave }}" data-categoria="{{ cat.chave }}"
+                 style="--cat: {{ cat.cor }}">
+            <div class="pi-cat-topo">
+                <span class="pi-cat-icone"><i class="fas {{ cat.icone }}"></i></span>
+                <div class="pi-cat-texto">
+                    <h2 class="pi-cat-nome">{{ cat.nome }}</h2>
+                    <p class="pi-cat-desc">{{ cat.descricao }}</p>
                 </div>
+                <span class="pi-cat-qtde">
+                    <b class="js-qtde-visivel">{{ cat.aplicativos|length }}</b>
+                    {{ 'aplicativo' if cat.aplicativos|length == 1 else 'aplicativos' }}
+                </span>
             </div>
 
-            <!-- Cobrado vs Repassado -->
-            <div class="col-md-4 system-item" data-name="cobrado repassado pendências">
-                <div class="system-card">
-                    <div class="card-icon gradient-yellow">
-                        <i class="fas fa-exchange-alt"></i>
-                    </div>
-                    <h4>Cobrado vs Repassado</h4>
-                    <p class="text-muted">Análise de valores cobrados e repassados</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('cobrado_repassado.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
+            <div class="row g-4">
+                {% for app in cat.aplicativos %}
+                <div class="col-md-4 system-item" data-name="{{ app.busca }}" data-novo="{{ 1 if app.selo.tipo == 'novo' else 0 }}">
+                    <div class="system-card {% if not app.liberado %}bloqueado{% endif %}">
+                        <div class="card-icon {{ app.gradiente }}">
+                            <i class="fas {{ app.icone }}"></i>
+                        </div>
+                        <h4>{{ app.nome }}</h4>
+                        <p class="text-muted">{{ app.descricao }}</p>
+                        <div class="card-footer">
+                            {% if not app.liberado %}
+                            <span class="badge bg-secondary"><i class="fas fa-lock me-1"></i>Sem acesso</span>
+                            <a href="#" class="btn-system btn-system-bloqueado js-sem-acesso" data-nome="{{ app.nome }}">
+                                Acessar <i class="fas fa-lock"></i>
+                            </a>
+                            {% else %}
+                            {% if app.selo.tipo == 'novo' %}
+                            <span class="badge pi-badge-novo"><i class="fas fa-star me-1"></i>{{ app.selo.rotulo }}</span>
+                            {% elif app.selo.tipo == 'dev' %}
+                            <span class="badge bg-warning text-dark">{{ app.selo.rotulo }}</span>
+                            {% else %}
+                            <span class="badge bg-success">{{ app.selo.rotulo }}</span>
+                            {% endif %}
+                            <a href="{{ app.url }}" class="btn-system">
+                                Acessar <i class="fas fa-arrow-right"></i>
+                            </a>
+                            {% endif %}
+                        </div>
                     </div>
                 </div>
+                {% endfor %}
             </div>
-        </div>
-    </div>
+        </section>
+        {% endfor %}
 
-    <!-- Categoria: Análise e Controle -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-chart-line"></i> Análise e Controle
-        </h2>
-        <div class="row g-4">
-            <!-- Indicadores -->
-            <div class="col-md-4 system-item" data-name="indicadores">
-                <div class="system-card">
-                    <div class="card-icon gradient-teal">
-                        <i class="fas fa-tachometer-alt"></i>
-                    </div>
-                    <h4>Indicadores</h4>
-                    <p class="text-muted">Gestão de indicadores de desempenho</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="#" onclick="verificarAcesso('indicadores', '{{ url_for('indicador.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Linha do Tempo(GECRE) -->
-            <div class="col-md-4 system-item" data-name="linha tempo">
-                <div class="system-card">
-                    <div class="card-icon gradient-purple">
-                        <i class="fas fa-timeline"></i>
-                    </div>
-                    <h4>Linha do Tempo(GECRE)</h4>
-                    <p class="text-muted">Gerenciamento de eventos históricos</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('linha_tempo.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Categoria: Ferramentas -->
-    <div class="category-section mb-5">
-        <h2 class="category-title">
-            <i class="fas fa-tools"></i> Ferramentas
-        </h2>
-        <div class="row g-4">
-            <!-- Exportação de Dados -->
-            <div class="col-md-4 system-item" data-name="exportação dados">
-                <div class="system-card">
-                    <div class="card-icon gradient-indigo">
-                        <i class="fas fa-download"></i>
-                    </div>
-                    <h4>Exportação de Dados</h4>
-                    <p class="text-muted">Exporte dados para Excel, PDF ou Word</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('export.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Gerador de Relatórios Customizáveis -->
-            <div class="col-md-4 system-item" data-name="gerador relatórios">
-                <div class="system-card">
-                    <div class="card-icon gradient-teal">
-                        <i class="fas fa-file-invoice"></i>
-                    </div>
-                    <h4>Gerador de Relatórios(Em desenvolvimento)</h4>
-                    <p class="text-muted">Crie relatórios personalizados com dados em tempo real</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="{{ url_for('relatorio.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Sistema de Demandas -->
-            <div class="col-md-4 system-item" data-name="demandas trabalho">
-                <div class="system-card">
-                    <div class="card-icon gradient-purple">
-                        <i class="fas fa-tasks"></i>
-                    </div>
-                    <h4>Demandas de Trabalho</h4>
-                    <p class="text-muted">Gerencie demandas e controle prazos de trabalho</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('demandas.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Solicitações à Área -->
-            <div class="col-md-4 system-item" data-name="solicitações área pedidos demandas homologação termo aplicativo painel">
-                <div class="system-card">
-                    <div class="card-icon gradient-teal">
-                        <i class="fas fa-clipboard-check"></i>
-                    </div>
-                    <h4>Solicitações à Área</h4>
-                    <p class="text-muted">Registro do que é pedido à área, andamento, entrega e homologação</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Novo</span>
-                        <a href="#" onclick="verificarAcesso('solicitacoes_area', '{{ url_for('solicitacoes.index') }}'); return false;"
-                           class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Sistema de Teletrabalho -->
-            <div class="col-md-4 system-item" data-name="teletrabalho calendário trabalho remoto">
-                <div class="system-card">
-                    <div class="card-icon gradient-indigo">
-                        <i class="fas fa-home-lg-alt"></i>
-                    </div>
-                    <h4>Calendário de Teletrabalho</h4>
-                    <p class="text-muted">Gerencie seus dias de trabalho remoto com limite de 30% por área</p>
-                    <div class="card-footer">
-                        <span class="badge bg-success">Ativo</span>
-                        <a href="{{ url_for('teletrabalho.index') }}" class="btn-system">
-                            Acessar <i class="fas fa-arrow-right"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Em breve -->
-            <div class="col-md-4 system-item" data-name="em breve">
-                <div class="system-card disabled">
-                    <div class="card-icon gradient-gray">
-                        <i class="fas fa-clock"></i>
-                    </div>
-                    <h4>Em Breve</h4>
-                    <p class="text-muted">Novos sistemas em desenvolvimento</p>
-                    <div class="card-footer">
-                        <span class="badge bg-warning text-dark">Em Desenvolvimento</span>
-                        <button class="btn-system" disabled>
-                            Em Breve
-                        </button>
-                    </div>
-                </div>
-            </div>
+        <!-- Nenhum resultado na busca -->
+        <div class="pi-vazio" id="piVazio">
+            <i class="fas fa-search"></i>
+            <h3>Nenhum aplicativo encontrado</h3>
+            <p>Nada corresponde a "<b id="piVazioTermo"></b>". Tente outro termo ou
+                <a href="#" id="piVazioLimpar">limpe a busca</a>.</p>
         </div>
     </div>
 </div>
 
 <!-- Modal de Acesso Negado -->
 <div class="modal fade" id="modalAcessoNegado" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-danger text-white">
                 <h5 class="modal-title">
-                    <i class="fas fa-exclamation-triangle me-2"></i>
-                    Acesso Negado
+                    <i class="fas fa-lock me-2"></i>
+                    Acesso não liberado
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p>Você não possui permissão para acessar este sistema.</p>
-                <p>Entre em contato com o administrador para solicitar acesso.</p>
+                <p class="mb-2">Você ainda não possui permissão para acessar <b id="modalAcessoNome"></b>.</p>
+                <p class="mb-0 text-muted">Entre em contato com o administrador para solicitar acesso.</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
@@ -515,151 +186,487 @@
 </div>
 
 <style>
-    /* Hero Section */
-    .hero-section {
-        background: linear-gradient(135deg, #8B9AFF 0%, #C2B6FF 100%);
-        padding: 40px 20px;
-        border-radius: 20px;
-        margin: 0 auto 30px;
-        max-width: 1200px;
+    /* =========================================================
+       TOPO (hero)
+       Os seletores começam por #portalInicio para vencer as regras
+       globais do style.css (body > .container h1 / p ...)
+       ========================================================= */
+    #portalInicio .pi-hero {
         position: relative;
         overflow: hidden;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        border-radius: 24px;
+        padding: 36px 40px;
+        margin-bottom: 22px;
+        color: #fff;
+        background:
+            radial-gradient(1200px 400px at 0% 0%, rgba(255, 255, 255, 0.16), transparent 60%),
+            linear-gradient(125deg, #5b52e5 0%, #667eea 45%, #764ba2 100%);
+        box-shadow: 0 18px 40px rgba(91, 82, 229, 0.28);
     }
 
-    /* Hero section para usuários normais - mais compacta */
-    .hero-section.user-normal {
-        padding: 30px 20px;
-        background: linear-gradient(135deg, #8B9AFF 0%, #E6DEFF 100%);
-    }
-
-    .hero-section::before {
-        content: '';
+    #portalInicio .pi-hero-deco {
         position: absolute;
-        top: -50%;
-        right: -50%;
-        width: 200%;
-        height: 200%;
-        background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
-        animation: pulse 4s ease-in-out infinite;
+        border-radius: 50%;
+        pointer-events: none;
     }
 
-    /* Título principal */
-    .hero-section h1 {
-        color: #5B52E5;
-        font-size: 3rem;
-        font-weight: 700;
-        margin-bottom: 0.5rem;
-        text-shadow: none;
+    #portalInicio .pi-deco-1 {
+        width: 420px; height: 420px; right: -120px; top: -200px;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.18), transparent 70%);
     }
 
-    /* Subtítulo */
-    .hero-section p.lead {
-        color: #7B7B9F;
-        font-size: 1.1rem;
-        font-weight: 400;
-        margin-bottom: 0;
-        text-shadow: none;
+    #portalInicio .pi-deco-2 {
+        width: 260px; height: 260px; left: 38%; bottom: -170px;
+        border: 40px solid rgba(255, 255, 255, 0.06);
     }
 
-    /* Hero section com estatísticas para admin/moderador */
-    .hero-section.with-stats {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        padding: 60px 20px;
+    #portalInicio .pi-hero-marca {
+        position: absolute;
+        right: 28px; bottom: -28px;
+        font-size: 11rem;
+        color: rgba(255, 255, 255, 0.05);
+        pointer-events: none;
     }
 
-    .hero-section.with-stats h1,
-    .hero-section.with-stats p.lead {
-        color: white;
-        text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-    }
-
-    .hero-section.with-stats p.lead {
-        color: rgba(255, 255, 255, 0.9);
-    }
-
-    @keyframes pulse {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.1); }
-    }
-
-    .hero-content {
+    #portalInicio .pi-hero-grid {
         position: relative;
         z-index: 1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+        gap: 28px;
+        align-items: center;
     }
 
-    /* Estatísticas */
-    .hero-stats {
-        max-width: 800px;
-        margin: 0 auto;
+    #portalInicio .pi-eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        background: rgba(255, 255, 255, 0.15);
+        padding: 5px 12px;
+        border-radius: 30px;
+        margin-bottom: 14px;
     }
 
-    .stat-card {
+    #portalInicio .pi-eyebrow i {
+        font-size: 0.45rem;
+        color: #84fab0;
+    }
+
+    #portalInicio .pi-hero h1.pi-saudacao {
+        color: #fff;
+        font-size: 2.4rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+        margin: 0 0 10px;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    #portalInicio .pi-hero p.pi-data {
+        color: rgba(255, 255, 255, 0.95);
+        font-weight: 600;
+        font-size: 1rem;
+        margin: 0 0 4px;
+        text-shadow: none;
+    }
+
+    #portalInicio .pi-hero p.pi-data::first-letter {
+        text-transform: uppercase;
+    }
+
+    #portalInicio .pi-hero p.pi-sub {
+        color: rgba(255, 255, 255, 0.75);
+        font-weight: 400;
+        font-size: 0.92rem;
+        margin: 0;
+        text-shadow: none;
+    }
+
+    /* Números do topo */
+    #portalInicio .pi-indicadores {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 12px;
+    }
+
+    #portalInicio .pi-ind {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        gap: 4px;
+        padding: 16px 16px 14px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.13);
+        backdrop-filter: blur(8px);
+        color: #fff;
+        text-decoration: none;
+        font: inherit;
+        transition: background 0.25s ease, transform 0.25s ease;
+    }
+
+    #portalInicio a.pi-ind:hover,
+    #portalInicio button.pi-ind:hover {
+        background: rgba(255, 255, 255, 0.24);
+        transform: translateY(-3px);
+        color: #fff;
+        cursor: pointer;
+    }
+
+    #portalInicio .pi-ind-icone {
+        width: 34px; height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         background: rgba(255, 255, 255, 0.2);
+        font-size: 0.95rem;
+        margin-bottom: 6px;
+    }
+
+    #portalInicio .pi-ind-valor {
+        font-size: 1.7rem;
+        font-weight: 800;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+    }
+
+    #portalInicio .pi-ind-valor small {
+        font-size: 0.85rem;
+        font-weight: 600;
+        opacity: 0.8;
+        margin-left: 2px;
+    }
+
+    #portalInicio .pi-ind-rotulo {
+        font-size: 0.8rem;
+        line-height: 1.3;
+        opacity: 0.9;
+    }
+
+    #portalInicio .pi-ind-seta {
+        position: absolute;
+        right: 14px; top: 16px;
+        font-size: 0.75rem;
+        opacity: 0.6;
+        transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    #portalInicio .pi-ind:hover .pi-ind-seta {
+        transform: translateX(3px);
+        opacity: 1;
+    }
+
+    /* =========================================================
+       BARRA FIXA (busca + categorias)
+       ========================================================= */
+    #portalInicio .pi-barra {
+        position: sticky;
+        top: 8px;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        margin-bottom: 28px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(14px);
+        box-shadow: 0 6px 24px rgba(30, 30, 80, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        transition: box-shadow 0.25s ease;
+    }
+
+    #portalInicio .pi-barra.fixada {
+        box-shadow: 0 12px 30px rgba(30, 30, 80, 0.16);
+    }
+
+    #portalInicio .pi-busca {
+        position: relative;
+    }
+
+    #portalInicio .pi-busca input {
+        width: 100%;
+        padding: 13px 90px 13px 46px;
+        border-radius: 14px;
+        border: 2px solid #ebebf5;
+        background: #fff;
+        font-size: 0.98rem;
+        outline: none;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    #portalInicio .pi-busca input:focus {
+        border-color: #667eea;
+        box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.15);
+    }
+
+    #portalInicio .pi-busca-icone {
+        position: absolute;
+        left: 17px; top: 50%;
+        transform: translateY(-50%);
+        color: #9a9ab8;
+    }
+
+    #portalInicio .pi-atalho {
+        position: absolute;
+        right: 14px; top: 50%;
+        transform: translateY(-50%);
+        background: #f1f1f8;
+        color: #6b6b8a;
+        border: 1px solid #e0e0ee;
+        box-shadow: none;
+        font-size: 0.75rem;
+        padding: 2px 8px;
+    }
+
+    #portalInicio .pi-limpar {
+        position: absolute;
+        right: 10px; top: 50%;
+        transform: translateY(-50%);
+        display: none;
+        border: none;
+        background: #f1f1f8;
+        color: #6b6b8a;
+        width: 30px; height: 30px;
+        border-radius: 50%;
+    }
+
+    #portalInicio .pi-busca.com-texto .pi-limpar { display: inline-block; }
+    #portalInicio .pi-busca.com-texto .pi-atalho { display: none; }
+
+    #portalInicio .pi-chips {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: thin;
+    }
+
+    #portalInicio .pi-chip {
+        --cat: #667eea;
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid #e6e6f2;
+        background: #fff;
+        color: #4a4a68;
+        padding: 7px 13px;
+        border-radius: 30px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: all 0.2s ease;
+    }
+
+    #portalInicio .pi-chip i { color: var(--cat); }
+
+    #portalInicio .pi-chip span {
+        background: #f1f1f8;
+        color: #6b6b8a;
+        border-radius: 20px;
+        padding: 0 8px;
+        font-size: 0.75rem;
+        line-height: 1.6;
+    }
+
+    #portalInicio .pi-chip:hover {
+        border-color: var(--cat);
+        color: var(--cat);
+    }
+
+    #portalInicio .pi-chip.ativo {
+        background: var(--cat);
+        border-color: var(--cat);
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    }
+
+    #portalInicio .pi-chip.ativo i { color: #fff; }
+    #portalInicio .pi-chip.ativo span { background: rgba(255, 255, 255, 0.25); color: #fff; }
+
+    #portalInicio .pi-chip-novos { --cat: #f6a23e; }
+
+    /* =========================================================
+       ACESSADOS RECENTEMENTE
+       ========================================================= */
+    #portalInicio .pi-recentes {
+        margin-bottom: 40px;
+    }
+
+    #portalInicio .pi-secao-topo {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+        padding: 10px 16px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.82);
         backdrop-filter: blur(10px);
-        padding: 20px;
-        border-radius: 15px;
-        color: white;
-        transition: all 0.3s ease;
     }
 
-    .stat-card:hover {
-        transform: translateY(-5px);
-        background: rgba(255, 255, 255, 0.3);
-    }
-
-    .stat-card h3 {
-        font-size: 2rem;
+    #portalInicio h2.pi-secao-titulo {
+        color: #3b3b58;
+        font-size: 1.1rem;
         font-weight: 700;
         margin: 0;
-        display: inline-block;
     }
 
-    .stat-card span {
-        font-size: 1.5rem;
-        font-weight: 600;
+    #portalInicio h2.pi-secao-titulo i { color: #667eea; }
+
+    #portalInicio .pi-secao-nota {
+        color: #8a8aa5;
+        font-size: 0.82rem;
     }
 
-    /* Busca */
-    .search-box {
-        position: relative;
+    #portalInicio .pi-recente {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 100%;
+        padding: 14px;
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+        text-decoration: none;
+        color: inherit;
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
     }
 
-    .search-box input {
-        padding: 15px 20px;
-        border-radius: 50px;
-        border: 2px solid #e0e0e0;
-        font-size: 16px;
-        transition: all 0.3s ease;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    #portalInicio .pi-recente:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.1);
     }
 
-    .search-box input:focus {
-        border-color: #667eea;
-        box-shadow: 0 4px 20px rgba(102, 126, 234, 0.2);
+    #portalInicio .pi-recente-icone {
+        flex: 0 0 auto;
+        width: 44px; height: 44px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 1.05rem;
     }
 
-    /* Categorias */
-    .category-section {
-        margin-bottom: 50px;
+    #portalInicio .pi-recente-texto {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1 1 auto;
     }
 
-    .category-title {
+    #portalInicio .pi-recente-texto strong {
         color: #333;
-        font-size: 1.5rem;
-        font-weight: 600;
-        margin-bottom: 25px;
-        padding-bottom: 10px;
-        border-bottom: 2px solid #f0f0f0;
-        position: relative;
+        font-size: 0.95rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
-    .category-title i {
+    #portalInicio .pi-recente-texto small {
+        color: #8a8aa5;
+        font-size: 0.78rem;
+    }
+
+    #portalInicio .pi-recente-seta {
+        color: #c4c4d8;
+        font-size: 0.8rem;
+        transition: transform 0.25s ease, color 0.25s ease;
+    }
+
+    #portalInicio .pi-recente:hover .pi-recente-seta {
         color: #667eea;
-        margin-right: 10px;
+        transform: translateX(3px);
     }
 
-    /* Cards de Sistema */
+    /* =========================================================
+       CABEÇALHO DE CATEGORIA
+       ========================================================= */
+    #portalInicio .pi-categoria {
+        --cat: #667eea;
+        scroll-margin-top: 165px;
+        margin-bottom: 48px;
+    }
+
+    #portalInicio .pi-cat-topo {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 22px;
+        padding: 12px 16px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 4px 18px rgba(30, 30, 80, 0.06);
+        position: relative;
+        overflow: hidden;
+    }
+
+    #portalInicio .pi-cat-topo::after {
+        content: '';
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 4px;
+        background: var(--cat);
+    }
+
+    #portalInicio .pi-cat-icone {
+        flex: 0 0 auto;
+        width: 46px; height: 46px;
+        border-radius: 14px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 1.15rem;
+        background: var(--cat);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+    }
+
+    #portalInicio .pi-cat-texto {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    #portalInicio h2.pi-cat-nome {
+        color: #2f2f48;
+        font-size: 1.35rem;
+        font-weight: 700;
+        margin: 0;
+        line-height: 1.2;
+    }
+
+    #portalInicio p.pi-cat-desc {
+        color: #8a8aa5;
+        font-size: 0.88rem;
+        font-weight: 400;
+        margin: 2px 0 0;
+    }
+
+    #portalInicio .pi-cat-qtde {
+        flex: 0 0 auto;
+        font-size: 0.82rem;
+        color: #6b6b8a;
+        background: #f4f4fa;
+        border: 1px solid #ececf6;
+        border-radius: 30px;
+        padding: 4px 12px;
+    }
+
+    #portalInicio .pi-cat-qtde b { color: var(--cat); }
+
+    /* =========================================================
+       CARDS DE SISTEMA (mantidos como estavam)
+       ========================================================= */
     .system-card {
         background: white;
         border-radius: 15px;
@@ -692,13 +699,23 @@
         transform: scaleX(1);
     }
 
-    .system-card.disabled {
+    /* Card sem permissão */
+    .system-card.bloqueado .card-icon {
+        filter: grayscale(0.85);
         opacity: 0.6;
-        cursor: not-allowed;
     }
 
-    .system-card.disabled:hover {
-        transform: none;
+    .system-card.bloqueado h4,
+    .system-card.bloqueado p {
+        opacity: 0.65;
+    }
+
+    .btn-system.btn-system-bloqueado {
+        background: #b5b5c8;
+    }
+
+    .btn-system.btn-system-bloqueado:hover {
+        background: #9d9db3;
     }
 
     /* Ícones dos Cards */
@@ -751,6 +768,11 @@
         border-top: 1px solid #f0f0f0;
     }
 
+    .pi-badge-novo {
+        background: linear-gradient(135deg, #f6a23e, #f5576c);
+        color: #fff;
+    }
+
     /* Botão do Sistema */
     .btn-system {
         background: #667eea;
@@ -772,169 +794,293 @@
         transform: translateX(5px);
     }
 
-    .btn-system:disabled {
-        background: #ccc;
-        cursor: not-allowed;
+    /* =========================================================
+       BUSCA SEM RESULTADO
+       ========================================================= */
+    #portalInicio .pi-vazio {
+        display: none;
+        text-align: center;
+        padding: 50px 20px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.85);
+        border: 2px dashed #e0e0ee;
+        margin-bottom: 40px;
     }
 
-    /* Animações */
+    #portalInicio .pi-vazio.visivel { display: block; }
+
+    #portalInicio .pi-vazio > i {
+        font-size: 2rem;
+        color: #c4c4d8;
+        margin-bottom: 12px;
+    }
+
+    #portalInicio .pi-vazio h3 {
+        color: #3b3b58;
+        font-size: 1.2rem;
+        font-weight: 700;
+    }
+
+    #portalInicio .pi-vazio p {
+        color: #8a8aa5;
+        font-weight: 400;
+        margin: 0;
+    }
+
+    /* Aviso de acesso: vence as cores globais de h5 e p do style.css */
+    #modalAcessoNegado .modal-title { color: #fff; }
+    #modalAcessoNegado .modal-body p { color: #444; font-weight: 400; text-shadow: none; }
+    #modalAcessoNegado .modal-body p.text-muted { color: #777; }
+
+    /* =========================================================
+       ANIMAÇÕES
+       ========================================================= */
     .fade-in {
         animation: fadeIn 0.8s ease-out;
     }
 
     @keyframes fadeIn {
-        from {
-            opacity: 0;
-            transform: translateY(20px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Contador animado */
-    .counter {
-        display: inline-block;
-        animation: countUp 2s ease-out;
+    /* =========================================================
+       RESPONSIVO
+       ========================================================= */
+    @media (max-width: 991.98px) {
+        #portalInicio .pi-hero-grid { grid-template-columns: 1fr; }
+        #portalInicio .pi-hero { padding: 28px 24px; }
     }
 
-    /* Responsividade */
     @media (max-width: 768px) {
-        .hero-section {
-            padding: 40px 15px;
-            margin: -20px -15px 20px;
-        }
-
-        .hero-section h1 {
-            font-size: 2rem;
-        }
-
-        .stat-card {
-            margin-bottom: 15px;
-        }
-
-        .category-title {
-            font-size: 1.2rem;
-        }
-
-        .system-card {
-            margin-bottom: 20px;
-        }
+        #portalInicio .pi-hero h1.pi-saudacao { font-size: 1.8rem; }
+        #portalInicio .pi-cat-qtde { display: none; }
+        #portalInicio .pi-atalho { display: none; }
+        .system-card { margin-bottom: 20px; }
     }
 
-    /* Tema escuro */
+    /* =========================================================
+       TEMA ESCURO
+       ========================================================= */
     [data-theme="dark"] .system-card {
         background: #2d2d3d;
         box-shadow: 0 2px 15px rgba(0,0,0,0.3);
     }
 
-    [data-theme="dark"] .system-card h4 {
-        color: #e0e0e0;
+    [data-theme="dark"] .system-card h4 { color: #e0e0e0; }
+    [data-theme="dark"] .system-card p { color: #aaa; }
+    [data-theme="dark"] .card-footer { border-top-color: #444; }
+
+    [data-theme="dark"] #portalInicio .pi-barra {
+        background: rgba(37, 37, 52, 0.85);
+        border-color: rgba(255, 255, 255, 0.06);
     }
 
-    [data-theme="dark"] .system-card p {
-        color: #aaa;
-    }
-
-    [data-theme="dark"] .category-title {
-        color: #e0e0e0;
-        border-bottom-color: #444;
-    }
-
-    [data-theme="dark"] .search-box input {
+    [data-theme="dark"] #portalInicio .pi-busca input {
         background: #2d2d3d;
         border-color: #444;
         color: #e0e0e0;
     }
 
-    [data-theme="dark"] .card-footer {
-        border-top-color: #444;
+    [data-theme="dark"] #portalInicio .pi-chip {
+        background: #2d2d3d;
+        border-color: #444;
+        color: #d0d0e0;
+    }
+
+    [data-theme="dark"] #portalInicio .pi-chip span,
+    [data-theme="dark"] #portalInicio .pi-atalho,
+    [data-theme="dark"] #portalInicio .pi-limpar {
+        background: #3a3a4e;
+        color: #c0c0d0;
+        border-color: #4a4a5e;
+    }
+
+    [data-theme="dark"] #portalInicio .pi-recente,
+    [data-theme="dark"] #portalInicio .pi-vazio {
+        background: #2d2d3d;
+        border-color: #444;
+    }
+
+    [data-theme="dark"] #portalInicio .pi-recente-texto strong,
+    [data-theme="dark"] #portalInicio h2.pi-cat-nome,
+    [data-theme="dark"] #portalInicio h2.pi-secao-titulo,
+    [data-theme="dark"] #portalInicio .pi-vazio h3 {
+        color: #e0e0e0;
+    }
+
+    [data-theme="dark"] #portalInicio .pi-cat-topo,
+    [data-theme="dark"] #portalInicio .pi-secao-topo { background: rgba(37, 37, 52, 0.85); }
+
+    [data-theme="dark"] #portalInicio .pi-cat-qtde {
+        background: #2d2d3d;
+        border-color: #444;
+        color: #c0c0d0;
     }
 </style>
 
 <script>
-    // Função para verificar acesso
-    function verificarAcesso(sistema, url) {
-        fetch(`/api/verificar-permissao/${sistema}`)
-            .then(response => response.json())
-            .then(data => {
-                if (data.tem_permissao) {
-                    window.location.href = url;
-                } else {
-                    const modal = new bootstrap.Modal(document.getElementById('modalAcessoNegado'));
-                    modal.show();
-                }
-            })
-            .catch(error => {
-                console.error('Erro ao verificar permissão:', error);
-                window.location.href = url;
-            });
-    }
+    document.addEventListener('DOMContentLoaded', function () {
+        var raiz = document.getElementById('portalInicio');
+        if (!raiz) { return; }
 
-    // Contador animado - só executa se as estatísticas existirem
-    document.addEventListener('DOMContentLoaded', function() {
-        const counters = document.querySelectorAll('.counter');
+        var busca = document.getElementById('searchSystems');
+        var caixaBusca = busca.closest('.pi-busca');
+        var botaoLimpar = document.getElementById('piLimpar');
+        var barra = document.getElementById('piBarra');
+        var chips = raiz.querySelectorAll('.pi-chip');
+        var categorias = raiz.querySelectorAll('.pi-categoria');
+        var itens = raiz.querySelectorAll('.system-item');
+        var recentes = document.getElementById('piRecentes');
+        var vazio = document.getElementById('piVazio');
+        var vazioTermo = document.getElementById('piVazioTermo');
+        var filtroNovos = false;
 
-        if (counters.length > 0) {
-            counters.forEach(counter => {
-                const target = +counter.getAttribute('data-target');
-                const increment = target / 100;
-
-                const updateCounter = () => {
-                    const current = +counter.innerText;
-
-                    if (current < target) {
-                        counter.innerText = Math.ceil(current + increment);
-                        setTimeout(updateCounter, 20);
-                    } else {
-                        counter.innerText = target;
-                    }
-                };
-
-                updateCounter();
-            });
-
-            // Relógio em tempo real - só se existir o elemento
-            const timeElement = document.getElementById('current-time');
-            if (timeElement) {
-                function updateTime() {
-                    const now = new Date();
-                    const time = now.toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit'
-                    });
-                    timeElement.textContent = time;
-                }
-
-                updateTime();
-                setInterval(updateTime, 1000);
-            }
+        // Remove acentos para a busca achar "contabil" em "Contábil"
+        function normalizar(texto) {
+            return (texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
         }
 
-        // Busca de sistemas
-        const searchInput = document.getElementById('searchSystems');
-        const systemItems = document.querySelectorAll('.system-item');
+        itens.forEach(function (item) {
+            item.dataset.busca = normalizar(item.getAttribute('data-name'));
+        });
 
-        searchInput.addEventListener('input', function() {
-            const searchTerm = this.value.toLowerCase();
+        // Aplica busca + filtro "Novos" e esconde categorias que ficaram vazias
+        function aplicarFiltros() {
+            var termo = normalizar(busca.value.trim());
+            var totalVisivel = 0;
 
-            systemItems.forEach(item => {
-                const systemName = item.getAttribute('data-name').toLowerCase();
-                if (systemName.includes(searchTerm)) {
-                    item.style.display = 'block';
-                    // Animação de fade in
-                    item.style.animation = 'fadeIn 0.5s ease-out';
-                } else {
-                    item.style.display = 'none';
-                }
+            caixaBusca.classList.toggle('com-texto', termo !== '');
+
+            categorias.forEach(function (cat) {
+                var visiveisNaCategoria = 0;
+                cat.querySelectorAll('.system-item').forEach(function (item) {
+                    var casaTermo = termo === '' || item.dataset.busca.indexOf(termo) !== -1;
+                    var casaNovo = !filtroNovos || item.getAttribute('data-novo') === '1';
+                    var mostrar = casaTermo && casaNovo;
+                    item.style.display = mostrar ? '' : 'none';
+                    if (mostrar) { visiveisNaCategoria++; }
+                });
+                cat.style.display = visiveisNaCategoria ? '' : 'none';
+                var qtde = cat.querySelector('.js-qtde-visivel');
+                if (qtde) { qtde.textContent = visiveisNaCategoria; }
+                totalVisivel += visiveisNaCategoria;
             });
 
-            // Se não houver resultados, mostra mensagem
-            const visibleItems = document.querySelectorAll('.system-item[style="display: block;"]');
-            if (visibleItems.length === 0 && searchTerm !== '') {
-                // Aqui você pode adicionar uma mensagem de "nenhum sistema encontrado"
+            if (recentes) { recentes.style.display = (termo === '' && !filtroNovos) ? '' : 'none'; }
+
+            vazio.classList.toggle('visivel', totalVisivel === 0);
+            vazioTermo.textContent = busca.value.trim() || 'Novos';
+        }
+
+        function marcarChip(chipAtivo) {
+            chips.forEach(function (c) { c.classList.toggle('ativo', c === chipAtivo); });
+        }
+
+        busca.addEventListener('input', aplicarFiltros);
+
+        function limparBusca() {
+            busca.value = '';
+            filtroNovos = false;
+            marcarChip(raiz.querySelector('.pi-chip[data-filtro="todos"]'));
+            aplicarFiltros();
+            busca.focus();
+        }
+
+        botaoLimpar.addEventListener('click', limparBusca);
+        document.getElementById('piVazioLimpar').addEventListener('click', function (e) {
+            e.preventDefault();
+            limparBusca();
+        });
+
+        // Chips: "Todos", "Novos" filtram; categorias rolam até a seção
+        chips.forEach(function (chip) {
+            chip.addEventListener('click', function () {
+                var filtro = chip.getAttribute('data-filtro');
+                var destino = chip.getAttribute('data-ir');
+
+                if (filtro === 'novos') {
+                    filtroNovos = !filtroNovos;
+                    marcarChip(filtroNovos ? chip : raiz.querySelector('.pi-chip[data-filtro="todos"]'));
+                    aplicarFiltros();
+                    return;
+                }
+                if (filtro === 'todos') {
+                    filtroNovos = false;
+                    busca.value = '';
+                    marcarChip(chip);
+                    aplicarFiltros();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    return;
+                }
+                if (destino) {
+                    if (filtroNovos || busca.value) {
+                        filtroNovos = false;
+                        busca.value = '';
+                        aplicarFiltros();
+                    }
+                    var secao = document.getElementById('cat-' + destino);
+                    if (secao) { secao.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+                    marcarChip(chip);
+                }
+            });
+        });
+
+        // Atalho do indicador "Aplicativos novos" no topo
+        raiz.querySelectorAll('[data-filtro-atalho]').forEach(function (botao) {
+            botao.addEventListener('click', function () {
+                var chip = raiz.querySelector('.pi-chip[data-filtro="' + botao.getAttribute('data-filtro-atalho') + '"]');
+                if (chip) {
+                    if (!filtroNovos) { chip.click(); }
+                    barra.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
+
+        // Ao rolar, destaca o chip da categoria que está na tela
+        if ('IntersectionObserver' in window) {
+            var observador = new IntersectionObserver(function (entradas) {
+                if (filtroNovos || busca.value) { return; }
+                entradas.forEach(function (entrada) {
+                    if (entrada.isIntersecting) {
+                        var chip = raiz.querySelector('.pi-chip[data-ir="' + entrada.target.getAttribute('data-categoria') + '"]');
+                        if (chip) {
+                            marcarChip(chip);
+                            chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                        }
+                    }
+                });
+            }, { rootMargin: '-35% 0px -55% 0px' });
+            categorias.forEach(function (cat) { observador.observe(cat); });
+
+            // Sombra mais forte quando a barra está "grudada" no topo
+            var sentinela = document.createElement('div');
+            barra.parentNode.insertBefore(sentinela, barra);
+            new IntersectionObserver(function (entradas) {
+                barra.classList.toggle('fixada', !entradas[0].isIntersecting);
+            }).observe(sentinela);
+        }
+
+        // Atalho "/" foca a busca; Esc limpa
+        document.addEventListener('keydown', function (e) {
+            var alvo = e.target;
+            var digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable);
+            if (e.key === '/' && !digitando) {
+                e.preventDefault();
+                busca.focus();
+            } else if (e.key === 'Escape' && alvo === busca) {
+                limparBusca();
+                busca.blur();
             }
+        });
+
+        // Card sem permissão: mostra o aviso em vez de navegar
+        raiz.querySelectorAll('.js-sem-acesso').forEach(function (botao) {
+            botao.addEventListener('click', function (e) {
+                e.preventDefault();
+                document.getElementById('modalAcessoNome').textContent = botao.getAttribute('data-nome');
+                new bootstrap.Modal(document.getElementById('modalAcessoNegado')).show();
+            });
         });
     });
 </script>
