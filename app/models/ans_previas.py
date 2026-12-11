@@ -231,3 +231,260 @@ class AnsPrevias(object):
             'colunas_previa': colunas_previa,
             'por_grupo': [grupos[k] for k in sorted(grupos, key=lambda x: (x is None, x))],
         }
+    # ==================================================================
+    # COMPARAÇÃO PRÉVIA x APURAÇÃO (TB045)
+    # ==================================================================
+    # Fonte da prévia:
+    #   'tb059' -> prévia GRAVADA (a mesma que esta tela mostra)
+    #   'view'  -> MOV_VW008_PREVIA_ANS ao vivo. Ela é montada a partir da
+    #              própria TB045 e só calcula a ÚLTIMA apuração; por isso
+    #              "na prévia e fora da apuração" é sempre 0 nesse modo.
+    # Penalidade da apuração = penalidade DO MÊS (campo = 1 e data da
+    # penalidade >= apuração), igual ao Histórico, à TB049 e ao Excel.
+    # ==================================================================
+
+    VIEW_PREVIA = 'BDDASHBOARDBI.BDG.MOV_VW008_PREVIA_ANS'
+    TB045 = 'BDDASHBOARDBI.BDG.MOV_TB045_ANS_APURACAO'
+
+    # Valor da coluna PREVIA -> nível de penalidade (mesmos códigos do Histórico)
+    PREVIA_PARA_NIVEL = {'ADVERTIR': 'ADVERTIDA', 'REINCIDIR': 'REINCIDIDA', 'REITERAR': 'REITERADA'}
+    NIVEIS_PENALIDADE = ('ADVERTIDA', 'REINCIDIDA', 'REITERADA')
+
+    CATEGORIAS_COMPARACAO = [
+        {'codigo': 'FORA_DA_APURACAO', 'rotulo': 'Na prévia e fora da apuração', 'cor': '#e74a3b',
+         'icone': 'fa-unlink',
+         'descricao': 'Está na prévia desta data, mas a ocorrência não existe na TB045 nesta data de apuração.'},
+        {'codigo': 'PREVIA_SEM_PENALIDADE', 'rotulo': 'Na prévia, sem penalidade na apuração', 'cor': '#f6c23e',
+         'icone': 'fa-search-minus',
+         'descricao': 'Está nas duas, a prévia indica penalidade e a apuração não tem penalidade do mês.'},
+        {'codigo': 'PENALIZADA_FORA_DA_PREVIA', 'rotulo': 'Penalizada e fora da prévia', 'cor': '#fd7e14',
+         'icone': 'fa-eye-slash',
+         'descricao': 'Tem penalidade do mês na apuração (TB045), mas não aparece na prévia.'},
+        {'codigo': 'PENALIDADE_DIFERENTE', 'rotulo': 'Penalidade diferente', 'cor': '#6f42c1',
+         'icone': 'fa-random',
+         'descricao': 'Está nas duas com penalidade, mas em níveis diferentes (ex.: prévia REITERAR x apuração Reincidida).'},
+        {'codigo': 'IGUAL', 'rotulo': 'Iguais', 'cor': '#1cc88a', 'icone': 'fa-check-double',
+         'descricao': 'Prévia e apuração indicam a mesma penalidade.'},
+    ]
+
+    @staticmethod
+    def _data_br(valor):
+        if valor is None:
+            return ''
+        if isinstance(valor, datetime):
+            valor = valor.date()
+        if isinstance(valor, date):
+            return valor.strftime('%d/%m/%Y')
+        return str(valor)[:10]
+
+    @staticmethod
+    def _norm_previa(valor):
+        if valor is None:
+            return None
+        txt = str(valor).strip().upper()
+        return txt or None
+
+    @staticmethod
+    def _carregar_previa(dt_apuracao, fonte):
+        origem = AnsPrevias.VIEW_PREVIA if fonte == 'view' else TB_PREVIAS
+        rows = db.session.execute(text(
+            'SELECT nrOcorrencia, MAX(GRUPO) AS GRUPO, MAX(NO_GRUPO) AS NO_GRUPO, '
+            'MAX(UPPER(LTRIM(RTRIM(CAST(PREVIA AS VARCHAR(50)))))) AS PREVIA '
+            'FROM ' + origem + ' WHERE DT_APURACAO = :dt AND nrOcorrencia IS NOT NULL '
+            'GROUP BY nrOcorrencia'
+        ), {'dt': dt_apuracao}).fetchall()
+        previa = {}
+        for r in rows:
+            m = _mapa(r)
+            previa[int(m['nrOcorrencia'])] = {
+                'grupo': m['GRUPO'], 'no_grupo': m['NO_GRUPO'],
+                'previa': AnsPrevias._norm_previa(m['PREVIA']),
+            }
+        return previa
+
+    @staticmethod
+    def _carregar_apuracao(dt_apuracao):
+        rows = db.session.execute(text("""
+            SELECT A.DT_APURACAO, A.nrOcorrencia, A.GRUPO, A.DT_ABERTURA, A.DT_DEFERIDO,
+                   A.JUST_ACEITA, A.NO_PRAZO,
+                   A.ADVERTENCIA, A.DT_ADVERTENCIA, A.REINCIDENCIA, A.DT_REINCIDENCIA,
+                   A.REITERACAO, A.DT_REITERACAO,
+                   B.NO_GRUPO, C.itemServico,
+                   CASE WHEN J.nrOcorrencia IS NULL THEN 0 ELSE 1 END AS TEM_TB048
+            FROM BDDASHBOARDBI.BDG.MOV_TB045_ANS_APURACAO A
+            OUTER APPLY (SELECT TOP 1 X.NO_GRUPO FROM BDDASHBOARDBI.BDG.MOV_TB043_ANS_ITENS_FATURAMENTO X
+                         WHERE X.GRUPO = A.GRUPO) B
+            OUTER APPLY (SELECT TOP 1 O.itemServico FROM BDDASHBOARDBI.BDG.MOV_TB044_ANS_OCORRENCIAS O
+                         WHERE O.nrOcorrencia = A.nrOcorrencia) C
+            LEFT JOIN BDDASHBOARDBI.BDG.MOV_TB048_ANS_JUSTIFICATIVA_PRESTADORA J
+                   ON J.DT_APURACAO = A.DT_APURACAO AND J.nrOcorrencia = A.nrOcorrencia
+            WHERE A.DT_APURACAO = :dt
+        """), {'dt': dt_apuracao}).fetchall()
+        return dict((int(r.nrOcorrencia), r) for r in rows)
+
+    @staticmethod
+    def _outras_datas_tb045(nrs, dt_apuracao):
+        """nrOcorrencia -> lista de datas (dd/mm/aaaa) em que ela existe na TB045 (fora a data comparada)."""
+        from sqlalchemy import bindparam
+        resultado = {}
+        lista = sorted(set(nrs))
+        for ini in range(0, len(lista), 1000):
+            sql = text(
+                'SELECT nrOcorrencia, DT_APURACAO FROM ' + AnsPrevias.TB045 +
+                ' WHERE nrOcorrencia IN :nrs AND DT_APURACAO <> :dt ORDER BY DT_APURACAO'
+            ).bindparams(bindparam('nrs', expanding=True))
+            for r in db.session.execute(sql, {'nrs': lista[ini:ini + 1000], 'dt': dt_apuracao}).fetchall():
+                resultado.setdefault(int(r.nrOcorrencia), []).append(AnsPrevias._data_br(r.DT_APURACAO))
+        return resultado
+
+    @staticmethod
+    def _motivo_previa_sem_penalidade(row, resumo_grupo):
+        from app.models.ans_apuracao import AnsApuracao
+        adv, reinc, reit = AnsApuracao._penalidades_mes(row)
+        herdada = (row.ADVERTENCIA == 1 and not adv) or (row.REINCIDENCIA == 1 and not reinc) \
+            or (row.REITERACAO == 1 and not reit)
+        if row.JUST_ACEITA is None:
+            return 'Pendente de análise no app (Sim/Não da justificativa).'
+        if row.JUST_ACEITA == 1:
+            return 'Justificativa aceita no app (a prévia não considera a justificativa).'
+        if row.NO_PRAZO == 1:
+            return 'Dentro do prazo na apuração.'
+        if getattr(row, 'TEM_TB048', 0) == 1:
+            return 'Penalidade retirada manualmente (tem retorno da prestadora).'
+        if resumo_grupo and not resumo_grupo.get('sera_advertido'):
+            return 'Grupo dentro do limite de 10% ({}%) — a prévia não aplica o limite do grupo.'.format(
+                resumo_grupo.get('percentual'))
+        if herdada:
+            return 'Só tem marcação herdada de mês anterior (não conta no mês).'
+        if row.ADVERTENCIA is None:
+            return 'Penalidade ainda não processada neste grupo.'
+        return 'Verificar: fora do prazo e rejeitada, mas sem penalidade do mês.'
+
+    @staticmethod
+    def _motivo_penalizada_fora_da_previa(row):
+        item = (row.itemServico or '').strip()
+        if row.GRUPO == 4:
+            return 'Grupo 4 — a prévia exclui este grupo.'
+        if item.upper() == 'AVERB DISTRATO':
+            return 'Item "Averb Distrato" — a prévia exclui.'
+        if item.upper().startswith('CND') and row.DT_ABERTURA and row.DT_DEFERIDO:
+            try:
+                if (row.DT_DEFERIDO - row.DT_ABERTURA).days <= 7:
+                    return 'CND deferida em até 7 dias — a prévia marca RETIRAR e exclui.'
+            except TypeError:
+                pass
+        if row.DT_ABERTURA and row.DT_DEFERIDO and row.DT_ABERTURA == row.DT_DEFERIDO:
+            return 'Abertura igual ao deferido — a prévia exclui.'
+        if row.NO_PRAZO == 1:
+            return 'Dentro do prazo pelo NO_PRAZO atual — a prévia não marca quem está no prazo.'
+        return ('Prévia gravada antes da análise/processamento, ou excluída por filtro da view '
+                '(estado 2 no SISPAG ou lista fixa de ocorrências).')
+
+    @staticmethod
+    def comparar_com_apuracao(dt_apuracao, fonte='tb059'):
+        """
+        Compara a prévia (TB059 ou view) com a apuração (TB045) da mesma data.
+        Retorna: categorias (com qtde), itens, avisos e totais — tudo pronto para a tela.
+        """
+        from app.models.ans_apuracao import AnsApuracao
+
+        fonte = 'view' if fonte == 'view' else 'tb059'
+        avisos = []
+
+        if fonte == 'view':
+            ult = db.session.execute(text('SELECT MAX(DT_APURACAO) FROM ' + AnsPrevias.TB045)).scalar()
+            if ult is not None and AnsPrevias._data_br(ult) != AnsPrevias._data_br(
+                    datetime.strptime(str(dt_apuracao)[:10], '%Y-%m-%d').date()):
+                avisos.append('A view MOV_VW008_PREVIA_ANS só calcula a última apuração ({}). '
+                              'Para {} use a prévia gravada.'.format(
+                                  AnsPrevias._data_br(ult),
+                                  AnsPrevias._data_br(datetime.strptime(str(dt_apuracao)[:10], '%Y-%m-%d').date())))
+            avisos.append('A view é montada a partir da própria TB045, por isso "na prévia e fora da apuração" '
+                          'sempre dá 0 nesse modo.')
+
+        previa = AnsPrevias._carregar_previa(dt_apuracao, fonte)
+        apuracao = AnsPrevias._carregar_apuracao(dt_apuracao)
+
+        # Status do mês de cada ocorrência da apuração (mesma regra do Histórico)
+        status_apuracao = dict((nr, AnsApuracao._classificar_mes(r)) for nr, r in apuracao.items())
+
+        # Limite de 10% por grupo (mesmo cálculo da tela ANS Glosas)
+        resumos = {}
+        for g in set(r.GRUPO for r in apuracao.values() if r.GRUPO is not None):
+            try:
+                resumos[g] = AnsApuracao.calcular_resumo_advertencia(dt_apuracao, g)
+            except Exception:
+                resumos[g] = None
+
+        fora = [nr for nr, p in previa.items() if nr not in apuracao]
+        outras_datas = AnsPrevias._outras_datas_tb045(fora, dt_apuracao) if fora else {}
+
+        itens = []
+        todos = set(previa.keys()) | set(nr for nr, st in status_apuracao.items() if st in AnsPrevias.NIVEIS_PENALIDADE)
+        for nr in sorted(todos):
+            p = previa.get(nr)
+            row = apuracao.get(nr)
+            st = status_apuracao.get(nr)
+            nivel_previa = AnsPrevias.PREVIA_PARA_NIVEL.get(p['previa']) if p else None
+            nivel_apur = st if st in AnsPrevias.NIVEIS_PENALIDADE else None
+
+            if p and row is None:
+                categoria = 'FORA_DA_APURACAO'
+                datas = outras_datas.get(nr, [])
+                motivo = ('Existe na TB045 em: ' + ', '.join(datas[-6:]) + (' …' if len(datas) > 6 else '')) \
+                    if datas else 'Não existe na TB045 em nenhuma data de apuração.'
+            elif p and nivel_previa and not nivel_apur:
+                categoria = 'PREVIA_SEM_PENALIDADE'
+                motivo = AnsPrevias._motivo_previa_sem_penalidade(row, resumos.get(row.GRUPO))
+            elif nivel_apur and (not p or not nivel_previa):
+                categoria = 'PENALIZADA_FORA_DA_PREVIA'
+                motivo = AnsPrevias._motivo_penalizada_fora_da_previa(row)
+                if p and p['previa']:
+                    motivo = 'Prévia "{}" não é penalidade. '.format(p['previa']) + motivo
+            elif nivel_apur and nivel_previa and nivel_apur != nivel_previa:
+                categoria = 'PENALIDADE_DIFERENTE'
+                motivo = ('Mês anterior diferente: a prévia compara com o painel (TB047) e o app com a apuração '
+                          'anterior da TB045; a rotina também regrava DT_ADVERTENCIA/DT_REINCIDENCIA com a 1ª data.')
+            elif nivel_apur and nivel_previa:
+                categoria = 'IGUAL'
+                motivo = ''
+            else:
+                # Na prévia com valor que não é penalidade e sem penalidade na apuração: não é divergência
+                continue
+
+            itens.append({
+                'nr_ocorrencia': nr,
+                'categoria': categoria,
+                'grupo': (row.GRUPO if row is not None else (p or {}).get('grupo')),
+                'no_grupo': (row.NO_GRUPO if row is not None else None) or (p or {}).get('no_grupo') or '',
+                'previa': (p or {}).get('previa'),
+                'nivel_previa': nivel_previa,
+                'status_apuracao': st if row is not None else 'NAO_ESTA',
+                'just_aceita': None if row is None or row.JUST_ACEITA is None else ('Sim' if row.JUST_ACEITA == 1 else 'Não'),
+                'no_prazo': None if row is None or row.NO_PRAZO is None else ('Sim' if row.NO_PRAZO == 1 else 'Não'),
+                'motivo': motivo,
+            })
+
+        contagem = dict((c['codigo'], 0) for c in AnsPrevias.CATEGORIAS_COMPARACAO)
+        for it in itens:
+            contagem[it['categoria']] += 1
+        categorias = [dict(c, qtde=contagem[c['codigo']]) for c in AnsPrevias.CATEGORIAS_COMPARACAO]
+
+        legenda_apuracao = list(AnsApuracao.LEGENDA_HISTORICO) + [
+            {'codigo': 'NAO_ESTA', 'rotulo': 'Não está na apuração', 'sigla': '×', 'cor': '#858796',
+             'icone': 'fa-unlink', 'descricao': 'A ocorrência não existe na TB045 nesta data.'}]
+
+        return {
+            'dt_apuracao': str(dt_apuracao)[:10],
+            'dt_apuracao_br': AnsPrevias._data_br(datetime.strptime(str(dt_apuracao)[:10], '%Y-%m-%d').date()),
+            'fonte': fonte,
+            'fonte_rotulo': 'View MOV_VW008_PREVIA_ANS (ao vivo)' if fonte == 'view' else 'Prévia gravada (TB059 — a da tela Prévias ANS Glosas)',
+            'qtde_previa': len(previa),
+            'qtde_apuracao': len(apuracao),
+            'qtde_penalizadas_apuracao': sum(1 for s in status_apuracao.values() if s in AnsPrevias.NIVEIS_PENALIDADE),
+            'categorias': categorias,
+            'legenda_apuracao': legenda_apuracao,
+            'mapa_previa': AnsPrevias.PREVIA_PARA_NIVEL,
+            'itens': itens,
+            'avisos': avisos,
+        }

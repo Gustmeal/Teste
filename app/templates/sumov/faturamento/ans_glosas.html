@@ -29,6 +29,11 @@
                 <a href="{{ url_for('sumov.ans_glosas_previas') }}" class="btn btn-info text-white">
                     <i class="fas fa-binoculars me-1"></i>Prévias ANS Glosas
                 </a>
+                <a href="{{ url_for('sumov.ans_glosas_comparacao', dt_apuracao=dt_apuracao) }}" class="btn text-white"
+                   style="background:linear-gradient(135deg,#6f42c1,#4b2a8a);border:none;"
+                   title="Compara a prévia com a apuração (TB045) e mostra as ocorrências que divergem">
+                    <i class="fas fa-balance-scale me-1"></i>Prévia × Apuração
+                </a>
                 {% if pode_ver_auditoria %}
                 <a href="{{ url_for('sumov.ans_glosas_auditoria', dt_apuracao=dt_apuracao) }}" class="btn btn-danger">
                     <i class="fas fa-user-shield me-1"></i>Auditoria

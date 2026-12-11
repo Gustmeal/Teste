@@ -10,12 +10,21 @@
         <h1 class="fw-bold header-with-back mb-0">
             <i class="fas fa-binoculars text-info me-2"></i> Prévias ANS Glosas
         </h1>
-        {% if dt_selecionada and registros %}
-        {% set args_exp = dict(filtros_url) %}{% set _ = args_exp.update({'dt_apuracao': dt_selecionada}) %}
-        <a href="{{ url_for('sumov.ans_glosas_previas_exportar', **args_exp) }}" class="btn btn-success btn-sm js-ignore-loading">
-            <i class="fas fa-file-excel me-1"></i>Exportar para Excel
-        </a>
-        {% endif %}
+        <div class="d-flex flex-wrap gap-2">
+            {% if dt_selecionada %}
+            <a href="{{ url_for('sumov.ans_glosas_comparacao', dt_apuracao=dt_selecionada) }}" class="btn btn-sm text-white"
+               style="background:linear-gradient(135deg,#6f42c1,#4b2a8a);border:none;"
+               title="Compara a prévia desta data com a apuração (TB045)">
+                <i class="fas fa-balance-scale me-1"></i>Prévia × Apuração
+            </a>
+            {% endif %}
+            {% if dt_selecionada and registros %}
+            {% set args_exp = dict(filtros_url) %}{% set _ = args_exp.update({'dt_apuracao': dt_selecionada}) %}
+            <a href="{{ url_for('sumov.ans_glosas_previas_exportar', **args_exp) }}" class="btn btn-success btn-sm js-ignore-loading">
+                <i class="fas fa-file-excel me-1"></i>Exportar para Excel
+            </a>
+            {% endif %}
+        </div>
     </div>
 
     {% if not datas %}

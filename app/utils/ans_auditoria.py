@@ -100,6 +100,7 @@ ACOES = {
     'ACESSO_PREVIAS':          {'rotulo': 'Consulta às prévias',              'origem': 'CONSULTA', 'cor': 'bg-light text-dark border', 'icone': 'fa-eye'},
     'EXPORTACAO_PREVIAS':      {'rotulo': 'Exportação das prévias',           'origem': 'CONSULTA', 'cor': 'bg-light text-dark border', 'icone': 'fa-file-excel'},
     'CONSULTA_HISTORICO':      {'rotulo': 'Consulta ao histórico',            'origem': 'CONSULTA', 'cor': 'bg-light text-dark border', 'icone': 'fa-history'},
+    'COMPARACAO_PREVIAS':      {'rotulo': 'Comparação prévia x apuração',     'origem': 'CONSULTA', 'cor': 'bg-light text-dark border', 'icone': 'fa-balance-scale'},
 }
 
 ORIGENS = {
