@@ -11,160 +11,106 @@
         <h1 class="fw-bold header-with-back mb-0">
             <i class="fas fa-balance-scale me-2" style="color:#6f42c1;"></i> Prévia × Apuração
         </h1>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{{ url_for('sumov.ans_glosas_previas', dt_apuracao=dt_selecionada) }}" class="btn btn-info text-white">
-                <i class="fas fa-binoculars me-1"></i>Prévias ANS Glosas
-            </a>
-            {% if dados %}
-            <a href="{{ url_for('sumov.ans_glosas_previas_comparar_exportar', dt_apuracao=dt_selecionada, fonte=fonte) }}"
-               class="btn btn-success js-ignore-loading" title="Excel com o resumo e uma aba por situação">
-                <i class="fas fa-file-excel me-1"></i>Exportar
-            </a>
-            {% endif %}
-        </div>
+        <a href="{{ url_for('sumov.ans_glosas_previas') }}" class="btn btn-info text-white">
+            <i class="fas fa-binoculars me-1"></i>Prévias ANS Glosas
+        </a>
     </div>
 
     {% if not datas %}
     <div class="alert alert-info">
-        <i class="fas fa-info-circle me-2"></i>Ainda não há prévias carregadas na tabela de prévias ANS.
+        <i class="fas fa-info-circle me-2"></i>Ainda não há datas de apuração cadastradas.
     </div>
     {% else %}
 
-    <!-- ================= FILTROS ================= -->
+    <!-- ================= DATA DE REFERÊNCIA + O QUE O TESTE FAZ ================= -->
     <div class="cmp-bloco mb-3">
         <form method="get" action="{{ url_for('sumov.ans_glosas_comparacao') }}" class="d-flex flex-wrap align-items-end gap-4">
-            <input type="hidden" name="fonte" value="{{ fonte }}">
             <div>
-                <label class="form-label fw-bold small mb-1"><i class="fas fa-calendar-alt me-1 text-primary"></i>Data de apuração</label>
+                <label class="form-label fw-bold small mb-1"><i class="fas fa-calendar-alt me-1 text-primary"></i>Data de referência</label>
                 <select name="dt_apuracao" class="form-select form-select-sm" style="min-width:170px;" onchange="this.form.submit()">
                     {% for d in datas %}
                     <option value="{{ d.valor }}" {% if d.valor == dt_selecionada %}selected{% endif %}>{{ d.rotulo }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div>
-                <label class="form-label fw-bold small mb-1 d-block"><i class="fas fa-database me-1 text-primary"></i>Prévia usada</label>
-                <div class="cmp-fontes">
-                    <a href="{{ url_for('sumov.ans_glosas_comparacao', dt_apuracao=dt_selecionada, fonte='tb059') }}"
-                       class="cmp-fonte {% if fonte == 'tb059' %}ativa{% endif %}"
-                       title="A mesma prévia da tela Prévias ANS Glosas (tabela de prévias gravadas)">
-                        <i class="fas fa-save me-1"></i>Prévia gravada
-                    </a>
-                    <a href="{{ url_for('sumov.ans_glosas_comparacao', dt_apuracao=dt_selecionada, fonte='view') }}"
-                       class="cmp-fonte {% if fonte == 'view' %}ativa{% endif %}"
-                       title="View MOV_VW008_PREVIA_ANS calculada agora (só a última apuração)">
-                        <i class="fas fa-bolt me-1"></i>View ao vivo (VW008)
-                    </a>
-                </div>
+            <div class="flex-grow-1 small text-muted" style="max-width:760px;">
+                <i class="fas fa-info-circle me-1 text-primary"></i>
+                Mostra as ocorrências que estão na <b>prévia</b> (view MOV_VW008_PREVIA_ANS) e <b>não estão na apuração</b>
+                (TB045) na mesma data de referência.
+                <span class="text-primary" style="cursor:pointer;" onclick="var c=document.getElementById('cmpSql');c.style.display=c.style.display==='none'?'':'none';">
+                    <i class="fas fa-code ms-1 me-1"></i>ver a consulta
+                </span>
             </div>
-            {% if dados %}
-            <small class="text-muted ms-auto"><i class="fas fa-info-circle me-1"></i>{{ dados.fonte_rotulo }}</small>
-            {% endif %}
         </form>
+        <pre id="cmpSql" class="cmp-sql mt-3 mb-0" style="display:none;">SELECT * FROM [BDG].[MOV_VW008_PREVIA_ANS]
+WHERE [DT_APURACAO] = '{{ dt_selecionada }}'
+AND nrOcorrencia NOT IN (SELECT nrOcorrencia FROM BDDASHBOARDBI.[BDG].[MOV_TB045_ANS_APURACAO]
+                         WHERE DT_APURACAO = '{{ dt_selecionada }}')</pre>
     </div>
 
-    {% if aviso_data %}
-    <div class="alert alert-info py-2 small"><i class="fas fa-info-circle me-1"></i>{{ aviso_data }}</div>
-    {% endif %}
+    {% if erro %}
+    <div class="alert alert-danger"><i class="fas fa-exclamation-circle me-1"></i>Erro ao executar o teste: {{ erro }}</div>
 
-    {% if dados %}
-    {% for a in dados.avisos %}
-    <div class="alert alert-warning py-2 small mb-2"><i class="fas fa-exclamation-triangle me-1"></i>{{ a }}</div>
-    {% endfor %}
-
-    <!-- ================= NÚMEROS GERAIS ================= -->
-    <div class="cmp-gerais">
-        <div class="cmp-geral"><div class="rot"><i class="fas fa-binoculars me-1"></i>Na prévia</div><div class="val">{{ dados.qtde_previa|mil }}</div></div>
-        <div class="cmp-geral"><div class="rot"><i class="fas fa-database me-1"></i>Na apuração (TB045)</div><div class="val">{{ dados.qtde_apuracao|mil }}</div></div>
-        <div class="cmp-geral"><div class="rot"><i class="fas fa-gavel me-1"></i>Penalizadas no mês</div><div class="val">{{ dados.qtde_penalizadas_apuracao|mil }}</div></div>
-        <div class="cmp-geral" style="border-left:5px solid {% if divergencias %}#e74a3b{% else %}#1cc88a{% endif %};">
-            <div class="rot"><i class="fas fa-exclamation-circle me-1"></i>Divergências</div>
-            <div class="val" style="color:{% if divergencias %}#e74a3b{% else %}#1cc88a{% endif %};">{{ divergencias|length|mil }}</div>
-        </div>
-    </div>
-
-    <!-- ================= CARDS POR SITUAÇÃO (clique = filtro) ================= -->
-    <div class="cmp-cards">
-        {% for c in dados.categorias %}
-        <div class="cmp-card" data-categoria="{{ c.codigo }}" data-cor="{{ c.cor }}" style="border-left-color:{{ c.cor }};"
-             title="{{ c.descricao }}" onclick="filtrarCategoria('{{ c.codigo }}')">
-            <div class="d-flex justify-content-between align-items-start">
-                <div class="qtd" style="color:{{ c.cor }};">{{ c.qtde|mil }}</div>
-                <i class="fas {{ c.icone }}" style="color:{{ c.cor }};opacity:.6;font-size:1.2rem;"></i>
-            </div>
-            <div class="rot">{{ c.rotulo }}</div>
-            <div class="desc">{{ c.descricao }}</div>
-        </div>
-        {% endfor %}
-    </div>
-
-    <!-- ================= LISTA ================= -->
-    {% if not divergencias %}
-    <div class="cmp-bloco mt-3 text-center py-5">
+    {% elif not registros %}
+    <!-- ================= SEM REGISTROS ================= -->
+    <div class="cmp-bloco text-center py-5">
         <i class="fas fa-check-circle fa-3x mb-3" style="color:#1cc88a;"></i>
-        <h5 class="fw-bold mb-1">Nenhuma divergência</h5>
-        <div class="text-muted">A prévia e a apuração de {{ dados.dt_apuracao_br }} indicam as mesmas ocorrências
-            ({{ (mapa_categorias.get('IGUAL') or {}).get('qtde', 0)|mil }} com a mesma penalidade).</div>
-        {% if dados.itens %}
-        <span class="small text-primary mt-2 d-inline-block" style="cursor:pointer;" onclick="mostrarIguais()">
-            <i class="fas fa-eye me-1"></i>ver as ocorrências iguais
-        </span>
-        {% endif %}
+        <h5 class="fw-bold mb-1">Nenhum registro</h5>
+        <div class="text-muted">Todas as ocorrências da prévia de {{ dt_selecionada_br }} estão na apuração (TB045) da mesma data.</div>
     </div>
-    {% endif %}
 
-    <div class="cmp-bloco mt-3 p-0" id="cmpListaBloco" {% if not divergencias %}style="display:none;"{% endif %}>
+    {% else %}
+    <!-- ================= REGISTROS ENCONTRADOS ================= -->
+    <div class="alert alert-warning d-flex align-items-center gap-2 py-2">
+        <i class="fas fa-exclamation-triangle"></i>
+        <span><b>{{ registros|length|mil }}</b> ocorrência(s) da prévia de {{ dt_selecionada_br }} não estão na apuração da mesma data.</span>
+    </div>
+
+    <div class="cmp-bloco p-0">
         <div class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
-            <span class="fw-bold" id="cmpTituloLista">Ocorrências que divergem</span>
-            <span class="badge bg-secondary" id="cmpContador">{{ divergencias|length }}</span>
-            <span id="cmpLimparFiltro" class="small text-primary" onclick="filtrarCategoria(null)" style="cursor:pointer;display:none;">
-                <i class="fas fa-times-circle me-1"></i>mostrar todas as divergências
-            </span>
+            <span class="fw-bold"><i class="fas fa-table me-2"></i>Registros</span>
+            <span class="badge bg-secondary" id="cmpContador">{{ registros|length }}</span>
             <div class="ms-auto d-flex gap-2 align-items-center">
-                <input type="text" id="cmpBusca" class="form-control form-control-sm" style="width:250px;"
-                       placeholder="Buscar nº, grupo, motivo..." oninput="aplicarFiltrosComparacao()">
+                <input type="text" id="cmpBusca" class="form-control form-control-sm" style="width:260px;"
+                       placeholder="Buscar em todas as colunas" oninput="filtrarComparacao()">
                 <span class="btn btn-outline-primary btn-sm js-ignore-loading" onclick="cmpPararClique(event); copiarNumerosComparacao()"
                       style="cursor:pointer;white-space:nowrap;" title="Copia os números das ocorrências listadas (para colar no Histórico da ANS Glosas)">
                     <i class="fas fa-copy me-1"></i>Copiar nºs
                 </span>
             </div>
         </div>
-        <div class="cmp-tabela-wrap">
-            <table class="cmp-tabela">
-                <thead><tr>
-                    <th>Ocorrência</th><th>Grupo</th><th>Prévia</th><th>Na apuração</th>
-                    <th>Just. aceita</th><th>No prazo</th><th>Situação</th><th style="text-align:left;">Motivo provável</th>
-                </tr></thead>
+        <div class="table-responsive" style="max-height:70vh;overflow:auto;">
+            <table class="table table-sm table-hover table-bordered mb-0 cmp-tabela" id="tabelaComparacao">
+                <thead class="table-light" style="position:sticky;top:0;z-index:2;">
+                    <tr>
+                        {% for rotulo, coluna in cabecalhos %}
+                        <th class="text-nowrap">{{ rotulo }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
                 <tbody>
-                    {% for it in dados.itens %}
-                    {% set cat = mapa_categorias.get(it.categoria) or {} %}
-                    {% set st = mapa_legenda.get(it.status_apuracao) %}
-                    {% set np = mapa_legenda.get(it.nivel_previa) if it.nivel_previa else None %}
-                    <tr class="cmp-linha" data-categoria="{{ it.categoria }}" data-nr="{{ it.nr_ocorrencia }}"
-                        {% if it.categoria == 'IGUAL' %}style="display:none;"{% endif %}>
-                        <td class="cmp-nr">{{ it.nr_ocorrencia }}</td>
-                        <td title="{{ it.no_grupo }}">{{ it.grupo if it.grupo is not none else '—' }}</td>
-                        <td>
-                            {% if it.previa and np %}
-                            <span class="cmp-pill" style="background:{{ np.cor }};"><i class="fas {{ np.icone }}"></i>{{ it.previa }}</span>
-                            {% elif it.previa %}
-                            <span class="cmp-pill" style="background:#858796;">{{ it.previa }}</span>
-                            {% else %}<span class="text-muted">—</span>{% endif %}
+                    {% for r in registros %}
+                    <tr data-nr="{{ r['nrOcorrencia'] }}">
+                        {% for rotulo, coluna in cabecalhos %}
+                        {% set v = r[coluna] %}
+                        {% if coluna == 'DSC_JUSTIFICATIVA' %}
+                        <td class="cmp-descricao" title="{{ v }}">{{ v }}</td>
+                        {% elif coluna == 'nrOcorrencia' %}
+                        <td class="text-nowrap fw-bold">{{ v }}</td>
+                        {% elif coluna == 'PREVIA' %}
+                        <td class="text-center">{% if v %}<span class="badge" style="background:#6f42c1;">{{ v }}</span>{% endif %}</td>
+                        {% elif coluna in ['NO_PRAZO', 'ADVERTENCIA', 'REINCIDENCIA', 'REITERACAO'] %}
+                        <td class="text-center">
+                            {% if v == 'Sim' %}<span class="badge {% if coluna == 'NO_PRAZO' %}bg-success{% else %}bg-danger{% endif %}">Sim</span>
+                            {% elif v == 'Não' %}<span class="badge {% if coluna == 'NO_PRAZO' %}bg-danger{% else %}bg-light text-dark border{% endif %}">Não</span>
+                            {% else %}{{ v }}{% endif %}
                         </td>
-                        <td>
-                            {% if st %}
-                            <span class="cmp-pill" style="background:{{ st.cor }};{% if it.status_apuracao in ['PENDENTE', 'NADA_NO_MES'] %}color:#3a3b45;{% endif %}">
-                                <i class="fas {{ st.icone }}"></i>{{ st.rotulo }}</span>
-                            {% else %}<span class="text-muted">—</span>{% endif %}
-                        </td>
-                        <td>{% if it.just_aceita %}<span class="cmp-sn {{ 'sim' if it.just_aceita == 'Sim' else 'nao' }}">{{ it.just_aceita }}</span>{% else %}<span class="cmp-sn vazio">—</span>{% endif %}</td>
-                        <td>{% if it.no_prazo %}<span class="cmp-sn {{ 'sim' if it.no_prazo == 'Sim' else 'nao' }}">{{ it.no_prazo }}</span>{% else %}<span class="cmp-sn vazio">—</span>{% endif %}</td>
-                        <td><span class="cmp-pill" style="background:{{ cat.cor }};"><i class="fas {{ cat.icone }}"></i>{{ cat.rotulo }}</span></td>
-                        <td class="cmp-motivo">{{ it.motivo }}</td>
+                        {% else %}
+                        <td class="text-nowrap">{{ v }}</td>
+                        {% endif %}
+                        {% endfor %}
                     </tr>
                     {% endfor %}
-                    <tr id="cmpSemResultado" style="display:none;"><td colspan="8" class="text-center text-muted py-4">
-                        <i class="fas fa-search me-1"></i>Nenhuma ocorrência para este filtro.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -175,91 +121,35 @@
 
 <style>
     .cmp-bloco{background:#fff;border-radius:12px;padding:14px 18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
-    .cmp-fontes{display:inline-flex;background:#f1f2f7;border-radius:22px;padding:3px}
-    .cmp-fonte{padding:6px 14px;border-radius:20px;font-size:.82rem;font-weight:600;color:#5a5c69;text-decoration:none;transition:all .15s ease}
-    .cmp-fonte:hover{color:#4b2a8a}
-    .cmp-fonte.ativa{background:linear-gradient(135deg,#6f42c1,#4b2a8a);color:#fff;box-shadow:0 3px 10px rgba(111,66,193,.3)}
-    .cmp-gerais{display:flex;flex-wrap:wrap;gap:10px}
-    .cmp-geral{flex:1 1 170px;background:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
-    .cmp-geral .rot{font-size:.68rem;text-transform:uppercase;color:#858796;letter-spacing:.3px}
-    .cmp-geral .val{font-size:1.4rem;font-weight:800;color:#2e2f37;font-variant-numeric:tabular-nums}
-    .cmp-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}
-    .cmp-card{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 2px 10px rgba(0,0,0,.05);cursor:pointer;border:2px solid transparent;border-left-width:6px;transition:all .15s ease;user-select:none;animation:cmpFade .25s ease}
-    .cmp-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.1)}
-    .cmp-card.ativo{box-shadow:0 8px 22px rgba(0,0,0,.15)}
-    .cmp-card.apagado{opacity:.45}
-    .cmp-card .qtd{font-size:1.6rem;font-weight:800;line-height:1.1}
-    .cmp-card .rot{font-size:.8rem;font-weight:700;color:#3a3b45}
-    .cmp-card .desc{font-size:.7rem;color:#858796;margin-top:3px}
-    .cmp-tabela-wrap{max-height:65vh;overflow:auto}
-    .cmp-tabela{width:100%;font-size:.8rem;border-collapse:separate;border-spacing:0}
-    .cmp-tabela th{position:sticky;top:0;background:#f8f9fc;z-index:1;font-size:.66rem;text-transform:uppercase;color:#858796;padding:8px 6px;text-align:center;white-space:nowrap;border-bottom:1px solid #e3e6f0}
-    .cmp-tabela td{padding:7px 6px;text-align:center;border-bottom:1px solid #f0f1f5;vertical-align:middle}
-    .cmp-tabela tbody tr:hover td{background:#faf8ff}
-    .cmp-nr{font-weight:800;color:#2e2f37}
-    .cmp-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:12px;color:#fff;font-size:.7rem;font-weight:700;white-space:nowrap}
-    .cmp-sn{display:inline-block;min-width:38px;padding:1px 8px;border-radius:10px;font-weight:700;font-size:.72rem}
-    .cmp-sn.sim{background:#1cc88a;color:#fff}.cmp-sn.nao{background:#e74a3b;color:#fff}.cmp-sn.vazio{color:#b7b9cc}
-    .cmp-motivo{text-align:left!important;font-size:.76rem;color:#5a5c69;min-width:280px}
-    @keyframes cmpFade{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+    .cmp-sql{background:#1a2744;color:#e3e6f0;border-radius:8px;padding:12px 14px;font-size:.78rem;white-space:pre-wrap}
+    .cmp-tabela th{font-size:.76rem}
+    .cmp-tabela td{font-size:.8rem;vertical-align:middle}
+    .cmp-descricao{min-width:260px;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 
 <script>
-// Os dados já vêm prontos do backend (linhas renderizadas no servidor).
-// O JS só filtra o que está na tela: card clicado (situação) + busca.
-var cmpFiltro = null;
+// Os registros já vêm do backend; o JS só filtra/copia o que está na tela.
 
 // O static/js/script.js troca o texto de todo .btn por "Processando..." e restaura
 // depois; parar a propagação evita que ele prenda o botão "Copiar nºs".
 function cmpPararClique(ev) { if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); } }
 
-function filtrarCategoria(codigo) {
-    cmpFiltro = (codigo && cmpFiltro !== codigo) ? codigo : null;
-    document.querySelectorAll('.cmp-card').forEach(function (c) {
-        var cod = c.getAttribute('data-categoria');
-        c.classList.toggle('ativo', cmpFiltro === cod);
-        c.classList.toggle('apagado', !!cmpFiltro && cmpFiltro !== cod);
-        var cor = c.getAttribute('data-cor');
-        c.style.borderColor = (cmpFiltro === cod) ? cor : 'transparent';
-        c.style.borderLeftColor = cor;
-    });
-    var titulo = 'Ocorrências que divergem';
-    if (cmpFiltro) {
-        var card = document.querySelector('.cmp-card[data-categoria="' + cmpFiltro + '"] .rot');
-        if (card) titulo = card.textContent;
-    }
-    document.getElementById('cmpTituloLista').textContent = titulo;
-    document.getElementById('cmpLimparFiltro').style.display = cmpFiltro ? '' : 'none';
-    var bloco = document.getElementById('cmpListaBloco');
-    if (bloco && cmpFiltro) bloco.style.display = '';
-    aplicarFiltrosComparacao();
-}
-
-function mostrarIguais() { filtrarCategoria('IGUAL'); }
-
-function linhasVisiveis() {
-    return Array.prototype.filter.call(document.querySelectorAll('.cmp-linha'), function (tr) { return tr.style.display !== 'none'; });
-}
-
-function aplicarFiltrosComparacao() {
-    var busca = document.getElementById('cmpBusca');
-    var termo = ((busca && busca.value) || '').toLowerCase().trim();
+function filtrarComparacao() {
+    var termo = (document.getElementById('cmpBusca').value || '').toLowerCase().trim();
     var visiveis = 0;
-    document.querySelectorAll('.cmp-linha').forEach(function (tr) {
-        var cat = tr.getAttribute('data-categoria');
-        var ok = cmpFiltro ? cat === cmpFiltro : cat !== 'IGUAL';   // sem filtro: só divergências
-        if (ok && termo) ok = tr.textContent.toLowerCase().indexOf(termo) !== -1;
-        tr.style.display = ok ? '' : 'none';
-        if (ok) visiveis++;
+    document.querySelectorAll('#tabelaComparacao tbody tr').forEach(function (tr) {
+        var mostra = !termo || tr.textContent.toLowerCase().indexOf(termo) !== -1;
+        tr.style.display = mostra ? '' : 'none';
+        if (mostra) visiveis++;
     });
-    var cont = document.getElementById('cmpContador');
-    if (cont) cont.textContent = visiveis;
-    var vazio = document.getElementById('cmpSemResultado');
-    if (vazio) vazio.style.display = visiveis ? 'none' : '';
+    document.getElementById('cmpContador').textContent = visiveis;
 }
 
 function copiarNumerosComparacao() {
-    var nrs = linhasVisiveis().map(function (tr) { return tr.getAttribute('data-nr'); });
+    var nrs = [];
+    document.querySelectorAll('#tabelaComparacao tbody tr').forEach(function (tr) {
+        if (tr.style.display !== 'none') nrs.push(tr.getAttribute('data-nr'));
+    });
     if (!nrs.length) return;
     var txt = nrs.join(', ');
     function ok() { cmpAviso(nrs.length + ' número(s) copiado(s).'); }

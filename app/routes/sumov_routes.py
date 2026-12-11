@@ -4843,169 +4843,49 @@ def ans_glosas_previas_exportar():
 @login_required
 def ans_glosas_comparacao():
     """
-    Página "Prévia x Apuração": compara a prévia (TB059 gravada ou view VW008) com a
-    apuração (TB045) da mesma data e lista as ocorrências que divergem. Somente leitura.
+    Teste Prévia x Apuração: lista as ocorrências que estão na view de prévia
+    (MOV_VW008_PREVIA_ANS) e NÃO estão na apuração (TB045) na mesma data de referência.
+    Somente leitura.
     """
-    from app.models.ans_previas import AnsPrevias
+    from app.models.ans_previas import AnsPrevias, CABECALHOS
     from app.utils.ans_auditoria import registrar_evento_simples, converter_data  # [AUDITORIA]
 
-    fonte = 'view' if request.args.get('fonte') == 'view' else 'tb059'
-
     try:
-        datas = AnsPrevias.obter_datas()
+        datas = AnsPrevias.obter_datas_apuracao()
     except Exception as e:
         import traceback
         traceback.print_exc()
-        flash('Erro ao carregar as datas das prévias: {}'.format(str(e)), 'danger')
+        flash('Erro ao carregar as datas de apuração: {}'.format(str(e)), 'danger')
         return redirect(url_for('sumov.ans_glosas'))
 
     datas_iso = [d.strftime('%Y-%m-%d') for d in datas]
 
-    # Data pedida (vinda da ANS Glosas ou do seletor); se não tiver prévia nessa data, usa a mais recente
+    # Data de referência: a que veio da ANS Glosas / seletor; senão a apuração mais recente
     dt_obj = converter_data(request.args.get('dt_apuracao'))
     dt_pedida = dt_obj.strftime('%Y-%m-%d') if dt_obj else ''
     dt_selecionada = dt_pedida if dt_pedida in datas_iso else (datas_iso[0] if datas_iso else '')
-    aviso_data = None
-    if dt_pedida and dt_pedida != dt_selecionada and dt_selecionada:
-        aviso_data = 'Não há prévia gravada para {}. Mostrando a prévia mais recente.'.format(dt_obj.strftime('%d/%m/%Y'))
 
-    dados = None
+    registros, erro = [], None
     if dt_selecionada:
         try:
-            dados = AnsPrevias.comparar_com_apuracao(dt_selecionada, fonte)
+            registros = AnsPrevias.previa_fora_da_apuracao(dt_selecionada)
             registrar_evento_simples('COMPARACAO_PREVIAS', dt_apuracao=dt_selecionada,  # [AUDITORIA]
-                                     mensagem='Comparação prévia x apuração ({}): {} divergência(s)'.format(
-                                         fonte, sum(c['qtde'] for c in dados['categorias'] if c['codigo'] != 'IGUAL')),
-                                     parametros={'dt_apuracao': dt_selecionada, 'fonte': fonte})
+                                     mensagem='Teste prévia x apuração: {} registro(s)'.format(len(registros)),
+                                     parametros={'dt_apuracao': dt_selecionada})
         except Exception as e:
             db.session.rollback()
             import traceback
             traceback.print_exc()
-            flash('Erro ao comparar a prévia com a apuração: {}'.format(str(e)), 'danger')
-
-    divergencias = []
-    if dados:
-        divergencias = [i for i in dados['itens'] if i['categoria'] != 'IGUAL']
+            erro = str(e)
 
     return render_template('sumov/faturamento/ans_glosas_comparacao.html',
                            datas=[{'valor': d.strftime('%Y-%m-%d'), 'rotulo': d.strftime('%d/%m/%Y')} for d in datas],
                            dt_selecionada=dt_selecionada,
-                           fonte=fonte,
-                           aviso_data=aviso_data,
-                           dados=dados,
-                           divergencias=divergencias,
-                           mapa_categorias=dict((c['codigo'], c) for c in (dados or {}).get('categorias', [])),
-                           mapa_legenda=dict((l['codigo'], l) for l in (dados or {}).get('legenda_apuracao', [])))
-
-
-@sumov_bp.route('/faturamento/ans-glosas/previas/comparar/exportar')
-@login_required
-def ans_glosas_previas_comparar_exportar():
-    """Excel da comparação prévia x apuração (uma aba de resumo + uma aba por situação)."""
-    from io import BytesIO
-    from datetime import datetime
-    from flask import send_file
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    from app.models.ans_previas import AnsPrevias
-    from app.utils.ans_auditoria import registrar_evento_simples, converter_data  # [AUDITORIA]
-
-    dt_obj = converter_data(request.args.get('dt_apuracao'))
-    if not dt_obj:
-        flash('Data de apuração inválida para exportação.', 'warning')
-        return redirect(url_for('sumov.ans_glosas_comparacao'))
-    dt_iso = dt_obj.strftime('%Y-%m-%d')
-    fonte = 'view' if request.args.get('fonte') == 'view' else 'tb059'
-
-    try:
-        dados = AnsPrevias.comparar_com_apuracao(dt_iso, fonte)
-        rotulo_status = dict((l['codigo'], l['rotulo']) for l in dados['legenda_apuracao'])
-
-        lado = Side(style='thin', color='D0D7E5')
-        borda = Border(left=lado, right=lado, top=lado, bottom=lado)
-        fonte_cab = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
-        fonte_pad = Font(name='Calibri', size=10)
-        centro = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        esquerda = Alignment(horizontal='left', vertical='center', wrap_text=True)
-
-        def cabecalho(ws, titulo, colunas, cor):
-            ws.sheet_view.showGridLines = False
-            ws['A1'] = titulo
-            ws['A1'].font = Font(name='Calibri', size=14, bold=True, color='2C3E6B')
-            ws['A2'] = 'Apuração: {}   |   Prévia: {}   |   Gerado em {}'.format(
-                dados['dt_apuracao_br'], dados['fonte_rotulo'], datetime.now().strftime('%d/%m/%Y às %H:%M'))
-            ws['A2'].font = Font(name='Calibri', size=10, italic=True, color='6C757D')
-            for j, (rot, larg) in enumerate(colunas, 1):
-                c = ws.cell(row=4, column=j, value=rot)
-                c.font = fonte_cab
-                c.fill = PatternFill('solid', fgColor=cor)
-                c.alignment = centro
-                c.border = borda
-                ws.column_dimensions[get_column_letter(j)].width = larg
-
-        wb = Workbook()
-        ws = wb.active
-        ws.title = 'Resumo'
-        cabecalho(ws, 'Comparação Prévia x Apuração ANS', [('Situação', 46), ('Quantidade', 14), ('O que significa', 90)], '2C3E6B')
-        lin = 5
-        for c in dados['categorias']:
-            for j, v in enumerate([c['rotulo'], c['qtde'], c['descricao']], 1):
-                cel = ws.cell(row=lin, column=j, value=v)
-                cel.font = fonte_pad
-                cel.border = borda
-                cel.alignment = centro if j == 2 else esquerda
-            ws.cell(row=lin, column=1).fill = PatternFill('solid', fgColor=c['cor'].lstrip('#'))
-            ws.cell(row=lin, column=1).font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
-            lin += 1
-        lin += 1
-        for rot, val in (('Ocorrências na prévia', dados['qtde_previa']),
-                         ('Ocorrências na apuração (TB045)', dados['qtde_apuracao']),
-                         ('Penalizadas no mês na apuração', dados['qtde_penalizadas_apuracao'])):
-            ws.cell(row=lin, column=1, value=rot).font = Font(name='Calibri', size=10, bold=True)
-            ws.cell(row=lin, column=2, value=val).alignment = centro
-            lin += 1
-        for aviso in dados['avisos']:
-            lin += 1
-            ws.cell(row=lin, column=1, value='Obs.: ' + aviso).font = Font(name='Calibri', size=10, italic=True, color='856404')
-
-        colunas = [('Ocorrência', 13), ('Grupo', 8), ('Nome do grupo', 30), ('Prévia', 13),
-                   ('Situação na apuração', 22), ('Just. aceita', 11), ('No prazo', 10), ('Motivo provável', 80)]
-        for c in dados['categorias']:
-            itens = [i for i in dados['itens'] if i['categoria'] == c['codigo']]
-            if not itens:
-                continue
-            ws2 = wb.create_sheet(c['rotulo'][:31].replace('/', '-'))
-            cabecalho(ws2, c['rotulo'] + ' ({})'.format(len(itens)), colunas, c['cor'].lstrip('#'))
-            for i, it in enumerate(itens):
-                valores = [str(it['nr_ocorrencia']), it['grupo'], it['no_grupo'], it['previa'] or '',
-                           rotulo_status.get(it['status_apuracao'], it['status_apuracao'] or ''),
-                           it['just_aceita'] or '', it['no_prazo'] or '', it['motivo']]
-                for j, v in enumerate(valores, 1):
-                    cel = ws2.cell(row=5 + i, column=j, value=v)
-                    cel.font = fonte_pad
-                    cel.border = borda
-                    cel.alignment = esquerda if j in (3, 8) else centro
-                    if j == 1:
-                        cel.number_format = '@'
-            ws2.freeze_panes = 'B5'
-            ws2.auto_filter.ref = 'A4:{}{}'.format(get_column_letter(len(colunas)), 4 + len(itens))
-
-        saida = BytesIO()
-        wb.save(saida)
-        saida.seek(0)
-        registrar_evento_simples('COMPARACAO_PREVIAS', dt_apuracao=dt_iso,  # [AUDITORIA]
-                                 mensagem='Exportação da comparação prévia x apuração ({})'.format(fonte),
-                                 parametros={'dt_apuracao': dt_iso, 'fonte': fonte, 'exportacao': True})
-        nome = 'ans_comparacao_previa_{}_{}.xlsx'.format(dt_obj.strftime('%Y%m%d'), datetime.now().strftime('%Y%m%d_%H%M%S'))
-        return send_file(saida, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                         as_attachment=True, download_name=nome)
-    except Exception as e:
-        db.session.rollback()
-        import traceback
-        traceback.print_exc()
-        flash('Erro ao exportar a comparação: {}'.format(str(e)), 'danger')
-        return redirect(url_for('sumov.ans_glosas_comparacao', dt_apuracao=dt_iso, fonte=fonte))
+                           dt_selecionada_br=(datetime.strptime(dt_selecionada, '%Y-%m-%d').strftime('%d/%m/%Y')
+                                              if dt_selecionada else ''),
+                           registros=registros,
+                           erro=erro,
+                           cabecalhos=CABECALHOS)
 
 
 
