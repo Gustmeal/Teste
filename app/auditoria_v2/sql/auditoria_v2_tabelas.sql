@@ -189,3 +189,40 @@ CREATE TABLE [BDG].[AUD_TB007_CONFIG] (
 END;
 GO
 
+/* ---------------------------------------------------------------------
+   Impacto do Portal - estimativas de tempo (também criada pelo db.create_all)
+   --------------------------------------------------------------------- */
+IF OBJECT_ID('BDG.AUD_TB008_TEMPO_PROCESSO') IS NULL
+BEGIN
+CREATE TABLE [BDG].[AUD_TB008_TEMPO_PROCESSO] (
+	[ID] INTEGER NOT NULL IDENTITY, 
+	[BLUEPRINT] VARCHAR(100) NOT NULL, 
+	[UNIDADE] VARCHAR(20) NOT NULL, 
+	[MIN_MANUAL] NUMERIC(9, 2) NOT NULL, 
+	[MIN_PORTAL] NUMERIC(9, 2) NOT NULL, 
+	[DS_PROCESSO] NVARCHAR(500) NULL, 
+	[DS_FONTE] NVARCHAR(300) NULL, 
+	[IN_ATIVO] BIT NOT NULL, 
+	[CREATED_AT] DATETIME2 NULL, 
+	[CREATED_POR] NVARCHAR(150) NULL, 
+	[UPDATED_AT] DATETIME2 NULL, 
+	[UPDATED_POR] NVARCHAR(150) NULL, 
+	[DELETED_AT] DATETIME2 NULL, 
+	PRIMARY KEY ([ID])
+);
+CREATE INDEX [IX_AUD_TB008_BP] ON [BDG].[AUD_TB008_TEMPO_PROCESSO] ([BLUEPRINT], [UNIDADE]);
+END;
+GO
+
+/* ---------------------------------------------------------------------
+   Impacto do Portal - índice de cobertura (RECOMENDADO rodar uma vez).
+   O db.create_all NÃO cria índice novo em tabela que já existe.
+   Deixa as agregações da tela de impacto lendo só o índice, sem ir à tabela.
+   --------------------------------------------------------------------- */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AUD_TB001_IMPACTO'
+               AND object_id = OBJECT_ID('BDG.AUD_TB001_REQUISICAO'))
+BEGIN
+CREATE INDEX [IX_AUD_TB001_IMPACTO] ON [BDG].[AUD_TB001_REQUISICAO] ([DT_INICIO])
+    INCLUDE ([USUARIO_ID], [USUARIO_AREA], [BLUEPRINT], [TIPO_ACAO]);
+END;
+GO

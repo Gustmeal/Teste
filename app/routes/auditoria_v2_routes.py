@@ -10,6 +10,8 @@ Telas da Auditoria V2 (somente administradores).
     /auditoria/v2/historico           -> linha do tempo de um registro específico
     /auditoria/v2/eventos             -> login, logout, login falho, erros, eventos de negócio
     /auditoria/v2/configuracoes       -> parâmetros e nomes dos aplicativos
+    /auditoria/v2/impacto             -> horas economizadas, mapa de uso e dependência por área
+    /auditoria/v2/impacto/estimativas -> tempo manual x tempo no portal por aplicativo
 
 Todas as opções de filtros e rótulos vêm do banco ou do backend.
 Compatível com Python 3.9 e 3.12.
@@ -17,6 +19,7 @@ Compatível com Python 3.9 e 3.12.
 
 import json
 from datetime import datetime, timedelta
+from decimal import Decimal
 from io import BytesIO
 
 from flask import Blueprint, flash, redirect, render_template, request, send_file, url_for
@@ -496,3 +499,251 @@ def configuracoes():
         'auditoria_v2/configuracoes.html', configs=AudConfig.query.order_by(AudConfig.CHAVE).all(),
         aplicativos=AudAplicativo.query.order_by(AudAplicativo.NO_APLICATIVO).all(),
         rotas_frequentes=[{'rota': r, 'qtde': q} for r, q in rotas_frequentes], volume=volume)
+
+
+# ======================================================================
+# Impacto do Portal: horas economizadas e mapa de uso / dependência
+# ======================================================================
+OPCOES_PERIODO_IMPACTO = [('ano', 'Ano atual'), ('12m', 'Últimos 12 meses'), ('90d', 'Últimos 90 dias'),
+                          ('mes', 'Mês atual'), ('mes_ant', 'Mês anterior'), ('outro', 'Personalizado')]
+
+
+def _periodo_impacto():
+    """Resolve o período da tela de impacto (atalho ou datas informadas)."""
+    hoje = datetime.now().date()
+    atalho = request.args.get('periodo', 'ano')
+    if atalho not in [p for p, _r in OPCOES_PERIODO_IMPACTO]:
+        atalho = 'ano'
+    if atalho == 'ano':
+        ini, fim = hoje.replace(month=1, day=1), hoje
+    elif atalho == '12m':
+        ini = (hoje.replace(day=1) - timedelta(days=330)).replace(day=1)
+        fim = hoje
+    elif atalho == '90d':
+        ini, fim = hoje - timedelta(days=89), hoje
+    elif atalho == 'mes':
+        ini, fim = hoje.replace(day=1), hoje
+    elif atalho == 'mes_ant':
+        fim = hoje.replace(day=1) - timedelta(days=1)
+        ini = fim.replace(day=1)
+    else:
+        ini, fim = _periodo_padrao(90)
+    if fim > hoje:
+        fim = hoje
+    if ini > fim:
+        ini, fim = fim, ini
+    return atalho, ini, fim
+
+
+@auditoria_v2_bp.route('/impacto')
+@login_required
+@admin_required
+def impacto():
+    from app.auditoria_v2 import impacto as calc
+
+    atalho, ini, fim = _periodo_impacto()
+    area = request.args.get('area', '').strip()
+    try:
+        resultado = calc.montar_impacto(ini, fim, area)
+    except Exception as erro:
+        db.session.rollback()
+        flash('Erro ao calcular o impacto do portal: {}'.format(erro), 'danger')
+        return redirect(url_for('auditoria_v2.painel'))
+    graficos = {'mensal': resultado['serie_mensal']}
+    return render_template(
+        'auditoria_v2/impacto.html', r=resultado, graficos=graficos, ini=ini, fim=fim, atalho=atalho,
+        opcoes_periodo=OPCOES_PERIODO_IMPACTO, args=dict(request.args))
+
+
+@auditoria_v2_bp.route('/impacto/exportar')
+@login_required
+@admin_required
+def exportar_impacto():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    from app.auditoria_v2 import impacto as calc
+
+    _atalho, ini, fim = _periodo_impacto()
+    r = calc.montar_impacto(ini, fim, request.args.get('area', '').strip())
+    k = r['kpis']
+    wb = Workbook()
+
+    def _aba(ws, titulo, colunas, linhas):
+        ws.title = titulo
+        for i, (nome, largura) in enumerate(colunas, start=1):
+            cel = ws.cell(row=1, column=i, value=nome)
+            cel.font = Font(bold=True, color='FFFFFF')
+            cel.fill = PatternFill('solid', fgColor='1F4E79')
+            ws.column_dimensions[cel.column_letter].width = largura
+        for linha in linhas:
+            ws.append(linha)
+        ws.freeze_panes = 'A2'
+
+    resumo = [
+        ('Período', '{} a {}'.format(ini.strftime('%d/%m/%Y'), fim.strftime('%d/%m/%Y'))),
+        ('Área filtrada', r['area_sel'] or 'Todas'),
+        ('Horas economizadas', k['horas']),
+        ('Dias de trabalho equivalentes ({}h)'.format(r['horas_dia']), k['dias_trabalho']),
+        ('Pessoas em tempo integral equivalentes', k['pessoas_tempo_integral']),
+        ('Ritmo anual estimado (horas)', k['ritmo_anual']),
+        ('Valor estimado (R$)', k['valor']),
+        ('Vezes que o portal ajudou (pessoa x aplicativo x dia)', k['usos']),
+        ('Interações úteis', k['interacoes']),
+        ('Exportações / relatórios', k['exportacoes']),
+        ('Gravações de dados', k['gravacoes']),
+        ('Acessos (logins)', k['logins']),
+        ('Pessoas que usaram', k['pessoas']),
+        ('Adoção (% dos empregados ativos)', k['adocao_pct']),
+        ('Aplicativos usados', k['apps_usados']),
+        ('Aplicativos com estimativa de tempo', k['apps_com_estimativa']),
+        ('Dias úteis no período', k['dias_uteis']),
+    ]
+    _aba(wb.active, 'Resumo', [('Indicador', 55), ('Valor', 25)], resumo)
+    _aba(wb.create_sheet(), 'Dependência por área',
+         [('Área', 14), ('Empregados ativos', 12), ('Cadastrados no portal', 12), ('Pessoas que usaram', 12),
+          ('Adoção %', 10), ('Dias médios de uso', 12), ('Frequência %', 12), ('Aplicativos usados', 12),
+          ('Amplitude %', 12), ('Acessos (logins)', 12), ('Vezes que ajudou', 12), ('Exportações', 12),
+          ('Gravações', 12), ('Horas economizadas', 14), ('Índice de dependência', 12), ('Nível', 10),
+          ('Principais aplicativos', 60)],
+         [[a['area'], a['empregados'], a['cadastrados'], a['pessoas'], a['adocao_pct'], a['dias_medios'],
+           a['frequencia_pct'], a['qtde_apps'], a['amplitude_pct'], a['logins'], a['usos'], a['exportacoes'],
+           a['gravacoes'], a['horas'], a['indice'], a['nivel'], ', '.join(a['principais_apps'])]
+          for a in r['areas']])
+    _aba(wb.create_sheet(), 'Por aplicativo',
+         [('Aplicativo', 35), ('Categoria', 22), ('Áreas', 30), ('Pessoas', 10), ('Vezes que ajudou', 12),
+          ('Exportações', 12), ('Gravações', 12), ('Formulários', 12), ('Consultas/acessos', 14),
+          ('Estimativa (min economizados)', 40), ('Horas economizadas', 14)],
+         [[a['nome'], a['categoria'], ', '.join(a['areas']), a['pessoas'], a['usos'], a['exportacoes'],
+           a['gravacoes'], a['formularios'], a['consultas'],
+           '; '.join('{}: {} min'.format(g['unidade'], g['minutos']) for g in a['regras']) or 'Sem estimativa',
+           a['horas']] for a in r['apps']])
+    _aba(wb.create_sheet(), 'Mensal',
+         [('Mês', 12), ('Horas economizadas', 16), ('Vezes que ajudou', 14), ('Pessoas que usaram', 14)],
+         [[m['mes'], m['horas'], m['usos'], m['pessoas']] for m in r['serie_mensal']])
+
+    saida = BytesIO()
+    wb.save(saida)
+    saida.seek(0)
+    nome = 'impacto_portal_{}_{}.xlsx'.format(ini.strftime('%Y%m%d'), fim.strftime('%Y%m%d'))
+    return send_file(saida, as_attachment=True, download_name=nome,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+def _minutos_form(nome):
+    from app.auditoria_v2.impacto import _dec
+    valor = _dec(request.form.get(nome, ''), None)
+    if valor is None or valor < 0 or valor > 100000:
+        raise ValueError('Informe minutos válidos (de 0 a 100.000) em "{}".'.format(
+            'tempo manual' if nome == 'min_manual' else 'tempo no portal'))
+    return valor.quantize(Decimal('0.01'))
+
+
+@auditoria_v2_bp.route('/impacto/estimativas', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def impacto_estimativas():
+    from app.auditoria_v2 import impacto as calc
+    from app.models.auditoria_v2 import AudTempoProcesso
+    from app.utils.audit import registrar_log
+
+    if request.method == 'POST':
+        acao = request.form.get('acao', '')
+        agora = datetime.now()
+        try:
+            if acao == 'excluir':
+                est = AudTempoProcesso.query.filter_by(ID=int(request.form.get('id', 0)), DELETED_AT=None).first()
+                if not est:
+                    raise ValueError('Estimativa não encontrada.')
+                est.DELETED_AT = agora
+                est.UPDATED_AT = agora
+                est.UPDATED_POR = current_user.nome
+                db.session.commit()
+                registrar_log('excluir', 'impacto_estimativa', est.ID,
+                              'Excluiu estimativa de tempo de {} ({})'.format(est.BLUEPRINT, est.UNIDADE))
+                registrar_evento('IMPACTO_ESTIMATIVA', 'Estimativa de tempo excluída', entidade='impacto_estimativa',
+                                 entidade_id=est.ID, detalhes={'blueprint': est.BLUEPRINT, 'unidade': est.UNIDADE})
+                flash('Estimativa excluída.', 'success')
+            else:
+                blueprint = request.form.get('blueprint', '').strip()
+                unidade = request.form.get('unidade', '').strip()
+                if not blueprint:
+                    raise ValueError('Escolha o aplicativo.')
+                if unidade not in calc.UNIDADES:
+                    raise ValueError('Escolha a unidade de medida.')
+                min_manual = _minutos_form('min_manual')
+                min_portal = _minutos_form('min_portal')
+                if min_portal > min_manual:
+                    raise ValueError('O tempo no portal não pode ser maior que o tempo manual.')
+                id_est = request.form.get('id', '').strip()
+                duplicada = AudTempoProcesso.query.filter(
+                    AudTempoProcesso.BLUEPRINT == blueprint, AudTempoProcesso.UNIDADE == unidade,
+                    AudTempoProcesso.DELETED_AT.is_(None))
+                if id_est:
+                    duplicada = duplicada.filter(AudTempoProcesso.ID != int(id_est))
+                if duplicada.first():
+                    raise ValueError('Esse aplicativo já tem estimativa para essa unidade. Edite a linha existente.')
+                if id_est:
+                    est = AudTempoProcesso.query.filter_by(ID=int(id_est), DELETED_AT=None).first()
+                    if not est:
+                        raise ValueError('Estimativa não encontrada.')
+                    antes = {'unidade': est.UNIDADE, 'min_manual': str(est.MIN_MANUAL),
+                             'min_portal': str(est.MIN_PORTAL), 'ativo': bool(est.IN_ATIVO)}
+                    acao_log = 'editar'
+                else:
+                    est = AudTempoProcesso(BLUEPRINT=blueprint, CREATED_AT=agora, CREATED_POR=current_user.nome)
+                    db.session.add(est)
+                    antes = None
+                    acao_log = 'criar'
+                est.UNIDADE = unidade
+                est.MIN_MANUAL = min_manual
+                est.MIN_PORTAL = min_portal
+                est.DS_PROCESSO = request.form.get('ds_processo', '').strip()[:500] or None
+                est.DS_FONTE = request.form.get('ds_fonte', '').strip()[:300] or None
+                est.IN_ATIVO = request.form.get('ativo', '1') == '1'
+                est.UPDATED_AT = agora
+                est.UPDATED_POR = current_user.nome
+                db.session.commit()
+                depois = {'unidade': est.UNIDADE, 'min_manual': str(est.MIN_MANUAL),
+                          'min_portal': str(est.MIN_PORTAL), 'ativo': bool(est.IN_ATIVO)}
+                registrar_log(acao_log, 'impacto_estimativa', est.ID,
+                              'Estimativa de tempo de {} ({})'.format(est.BLUEPRINT, est.UNIDADE),
+                              dados_antigos=antes, dados_novos=depois)
+                registrar_evento('IMPACTO_ESTIMATIVA', 'Estimativa de tempo salva', entidade='impacto_estimativa',
+                                 entidade_id=est.ID, detalhes={'blueprint': est.BLUEPRINT, 'antes': antes,
+                                                               'depois': depois})
+                flash('Estimativa salva. O cálculo de horas já considera o novo valor.', 'success')
+        except ValueError as erro:
+            db.session.rollback()
+            flash(str(erro), 'warning')
+        except Exception as erro:
+            db.session.rollback()
+            flash('Erro ao salvar a estimativa: {}'.format(erro), 'danger')
+        return redirect(url_for('auditoria_v2.impacto_estimativas', app=request.form.get('blueprint', '')))
+
+    ignorar = set(calc.ignorados())
+    ocorrencias, ini90, fim90 = calc.ocorrencias_recentes(90)
+    apps_info = calc.info_aplicativos()
+    blueprints = set(apps_info.keys()) | set(ocorrencias.keys())
+    aplicativos = sorted(
+        [{'blueprint': bp, 'nome': (apps_info.get(bp) or {}).get('nome') or aud_config.nome_padrao_blueprint(bp),
+          'categoria': (apps_info.get(bp) or {}).get('categoria'), 'ocorrencias': ocorrencias.get(bp, {})}
+         for bp in blueprints if bp not in ignorar],
+        key=lambda a: (-a['ocorrencias'].get('USO_DIARIO', 0), a['nome'].lower()))
+    nomes = dict((a['blueprint'], a['nome']) for a in aplicativos)
+    estimativas = AudTempoProcesso.query.filter(AudTempoProcesso.DELETED_AT.is_(None)).all()
+    linhas = []
+    for e in estimativas:
+        economia = (e.MIN_MANUAL or 0) - (e.MIN_PORTAL or 0)
+        qtd90 = ocorrencias.get(e.BLUEPRINT, {}).get(e.UNIDADE, 0)
+        linhas.append({'obj': e, 'nome': nomes.get(e.BLUEPRINT) or aud_config.nome_padrao_blueprint(e.BLUEPRINT),
+                       'economia': float(economia), 'ocorrencias_90': qtd90,
+                       'horas_90': round(float(economia) * qtd90 / 60.0, 2) if e.IN_ATIVO else 0})
+    linhas.sort(key=lambda x: (x['nome'].lower(), x['obj'].UNIDADE))
+    com_estimativa = set(e.BLUEPRINT for e in estimativas if e.IN_ATIVO)
+    sem_estimativa = [a for a in aplicativos if a['blueprint'] not in com_estimativa
+                      and a['ocorrencias'].get('USO_DIARIO', 0) > 0]
+    return render_template(
+        'auditoria_v2/impacto_estimativas.html', linhas=linhas, aplicativos=aplicativos,
+        sem_estimativa=sem_estimativa, unidades=calc.UNIDADES, unidades_curtas=calc.UNIDADES_CURTAS,
+        ini90=ini90, fim90=fim90, app_sel=request.args.get('app', ''))

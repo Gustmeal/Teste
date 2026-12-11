@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block title %}Auditoria V2 - Estimativas de tempo{% endblock %}
+
+{% macro num(valor, casas=1) -%}
+{%- if valor is none -%}-{%- else -%}{{ ("{:,." ~ casas ~ "f}").format(valor|float).replace(',', 'X').replace('.', ',').replace('X', '.') }}{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="container-fluid mt-4" style="max-width: 1500px;">
+    {% include 'auditoria_v2/_nav.html' %}
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap mb-3" style="gap: 8px;">
+        <div>
+            <h2 style="font-size: 1.3rem; margin: 0;"><i class="fas fa-stopwatch me-2"></i>Estimativas de tempo por aplicativo</h2>
+            <small class="text-muted">
+                Para cada aplicativo, informe quanto tempo o processo levava <strong>sem o portal</strong> e quanto leva <strong>com ele</strong>.
+                Horas economizadas = ocorrências no período × (tempo manual − tempo no portal) ÷ 60.
+            </small>
+        </div>
+        <a href="{{ url_for('auditoria_v2.impacto') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left me-1"></i>Voltar ao Impacto do Portal
+        </a>
+    </div>
+
+    {# ---------------- Nova estimativa ---------------- #}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-white fw-semibold"><i class="fas fa-plus-circle me-1 text-success"></i>Nova estimativa</div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('auditoria_v2.impacto_estimativas') }}" class="row g-2 align-items-end">
+                <input type="hidden" name="acao" value="salvar">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1" for="novoApp">Aplicativo</label>
+                    <select id="novoApp" name="blueprint" class="form-select form-select-sm" required>
+                        <option value="">Selecione...</option>
+                        {% for a in aplicativos %}
+                        <option value="{{ a.blueprint }}" {% if a.blueprint == app_sel %}selected{% endif %}>
+                            {{ a.nome }}{% if a.ocorrencias.get('USO_DIARIO') %} ({{ a.ocorrencias.get('USO_DIARIO')|mil }} usos em 90 dias){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1" for="novaUnidade">Contar a cada</label>
+                    <select id="novaUnidade" name="unidade" class="form-select form-select-sm" required>
+                        {% for codigo, rotulo in unidades.items() %}
+                        <option value="{{ codigo }}">{{ rotulo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-md-1">
+                    <label class="form-label small fw-semibold mb-1" title="Minutos gastos sem o portal">Manual (min)</label>
+                    <input type="number" name="min_manual" class="form-control form-control-sm" min="0" max="100000" step="0.5" required>
+                </div>
+                <div class="col-6 col-md-1">
+                    <label class="form-label small fw-semibold mb-1" title="Minutos gastos com o portal">Portal (min)</label>
+                    <input type="number" name="min_portal" class="form-control form-control-sm" min="0" max="100000" step="0.5" value="0" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">O que era feito manualmente</label>
+                    <input type="text" name="ds_processo" class="form-control form-control-sm" maxlength="500" placeholder="Ex.: montar planilha no Excel">
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label small fw-semibold mb-1" title="De onde veio a estimativa">Fonte</label>
+                    <input type="text" name="ds_fonte" class="form-control form-control-sm" maxlength="300" placeholder="Ex.: área">
+                </div>
+                <div class="col-md-1">
+                    <button type="submit" class="btn btn-success btn-sm w-100"><i class="fas fa-save me-1"></i>Salvar</button>
+                </div>
+            </form>
+            <div class="small text-muted mt-2" id="ocorrenciasApp"></div>
+        </div>
+    </div>
+
+    {# ---------------- Aplicativos usados sem estimativa ---------------- #}
+    {% if sem_estimativa %}
+    <div class="card shadow-sm mb-3 border-warning">
+        <div class="card-header bg-white fw-semibold">
+            <i class="fas fa-exclamation-circle text-warning me-1"></i>Aplicativos usados nos últimos 90 dias sem estimativa
+            <small class="text-muted fw-normal">({{ sem_estimativa|length }}; ordenados por uso)</small>
+        </div>
+        <div class="card-body py-2 d-flex flex-wrap" style="gap: 6px;">
+            {% for a in sem_estimativa %}
+            <button type="button" class="btn btn-sm btn-outline-warning js-escolher-app" data-bp="{{ a.blueprint }}">
+                {{ a.nome }} <span class="badge bg-warning text-dark">{{ a.ocorrencias.get('USO_DIARIO', 0)|mil }}</span>
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {# ---------------- Estimativas cadastradas ---------------- #}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold">
+            <i class="fas fa-list me-1"></i>Estimativas cadastradas
+            <small class="text-muted fw-normal">· ocorrências e horas de {{ ini90.strftime('%d/%m/%Y') }} a {{ fim90.strftime('%d/%m/%Y') }}</small>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0" style="vertical-align: middle;">
+                <thead class="table-light">
+                    <tr>
+                        <th>Aplicativo</th><th>Contar a cada</th>
+                        <th style="width: 95px;">Manual (min)</th><th style="width: 95px;">Portal (min)</th>
+                        <th class="text-end">Economia</th>
+                        <th>O que era feito manualmente</th><th>Fonte</th><th class="text-center">Ativa</th>
+                        <th class="text-end">Ocorrências 90d</th><th class="text-end">Horas 90d</th>
+                        <th>Atualizado</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for l in linhas %}
+                {% set e = l.obj %}
+                    <tr {% if not e.IN_ATIVO %}class="text-muted"{% endif %}>
+                        <td>
+                            <form id="f{{ e.ID }}" method="POST" action="{{ url_for('auditoria_v2.impacto_estimativas') }}">
+                                <input type="hidden" name="acao" value="salvar">
+                                <input type="hidden" name="id" value="{{ e.ID }}">
+                                <input type="hidden" name="blueprint" value="{{ e.BLUEPRINT }}">
+                            </form>
+                            {{ l.nome }}
+                        </td>
+                        <td>
+                            <select name="unidade" form="f{{ e.ID }}" class="form-select form-select-sm">
+                                {% for codigo, rotulo in unidades_curtas.items() %}
+                                <option value="{{ codigo }}" {% if codigo == e.UNIDADE %}selected{% endif %} title="{{ unidades[codigo] }}">{{ rotulo }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="number" name="min_manual" form="f{{ e.ID }}" class="form-control form-control-sm" min="0" max="100000" step="0.5" value="{{ e.MIN_MANUAL|float }}" required></td>
+                        <td><input type="number" name="min_portal" form="f{{ e.ID }}" class="form-control form-control-sm" min="0" max="100000" step="0.5" value="{{ e.MIN_PORTAL|float }}" required></td>
+                        <td class="text-end fw-semibold">{{ num(l.economia, 1) }} min</td>
+                        <td><input type="text" name="ds_processo" form="f{{ e.ID }}" class="form-control form-control-sm" maxlength="500" value="{{ e.DS_PROCESSO or '' }}"></td>
+                        <td><input type="text" name="ds_fonte" form="f{{ e.ID }}" class="form-control form-control-sm" maxlength="300" value="{{ e.DS_FONTE or '' }}"></td>
+                        <td class="text-center">
+                            <select name="ativo" form="f{{ e.ID }}" class="form-select form-select-sm" style="width: auto; display: inline-block;">
+                                <option value="1" {% if e.IN_ATIVO %}selected{% endif %}>Sim</option>
+                                <option value="0" {% if not e.IN_ATIVO %}selected{% endif %}>Não</option>
+                            </select>
+                        </td>
+                        <td class="text-end">{{ l.ocorrencias_90|mil }}</td>
+                        <td class="text-end text-success fw-semibold">{{ num(l.horas_90, 1) }} h</td>
+                        <td><small>{{ e.UPDATED_POR or e.CREATED_POR or '-' }}<br>{{ (e.UPDATED_AT or e.CREATED_AT).strftime('%d/%m/%Y %H:%M') if (e.UPDATED_AT or e.CREATED_AT) else '' }}</small></td>
+                        <td class="text-nowrap">
+                            <button type="submit" form="f{{ e.ID }}" class="btn btn-sm btn-primary" title="Salvar alterações"><i class="fas fa-save"></i></button>
+                            <button type="button" class="btn btn-sm btn-outline-danger js-excluir" title="Excluir"
+                                    data-id="{{ e.ID }}" data-nome="{{ l.nome }} ({{ unidades_curtas.get(e.UNIDADE, e.UNIDADE) }})"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="12" class="text-center text-muted py-3">Nenhuma estimativa cadastrada ainda. Comece pelos aplicativos mais usados acima.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{# Modal de confirmação de exclusão #}
+<div class="modal fade" id="modalExcluir" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ url_for('auditoria_v2.impacto_estimativas') }}" class="modal-content">
+            <input type="hidden" name="acao" value="excluir">
+            <input type="hidden" name="id" id="excluirId">
+            <div class="modal-header"><h5 class="modal-title">Excluir estimativa</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+            <div class="modal-body">Excluir a estimativa de <strong id="excluirNome"></strong>?
+                As horas desse aplicativo deixam de ser contadas no Impacto do Portal.</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-danger btn-sm"><i class="fas fa-trash me-1"></i>Excluir</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script type="application/json" id="dadosOcorrencias">{{ {'apps': aplicativos, 'unidades': unidades_curtas}|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var dados = JSON.parse(document.getElementById('dadosOcorrencias').textContent);
+    var porApp = {};
+    dados.apps.forEach(function (a) { porApp[a.blueprint] = a.ocorrencias || {}; });
+    var selApp = document.getElementById('novoApp');
+    var info = document.getElementById('ocorrenciasApp');
+
+    function mostrarOcorrencias() {
+        var oc = porApp[selApp.value];
+        if (!oc) { info.textContent = ''; return; }
+        var partes = Object.keys(dados.unidades).map(function (u) {
+            return dados.unidades[u] + ': ' + Number(oc[u] || 0).toLocaleString('pt-BR');
+        });
+        info.textContent = 'Últimos 90 dias neste aplicativo → ' + partes.join(' · ');
+    }
+    selApp.addEventListener('change', mostrarOcorrencias);
+    mostrarOcorrencias();
+
+    document.querySelectorAll('.js-escolher-app').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            selApp.value = btn.getAttribute('data-bp');
+            mostrarOcorrencias();
+            selApp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            selApp.focus();
+        });
+    });
+
+    var modalEl = document.getElementById('modalExcluir');
+    document.querySelectorAll('.js-excluir').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('excluirId').value = btn.getAttribute('data-id');
+            document.getElementById('excluirNome').textContent = btn.getAttribute('data-nome');
+            if (window.bootstrap && bootstrap.Modal) { bootstrap.Modal.getOrCreateInstance(modalEl).show(); }
+        });
+    });
+})();
+</script>
+{% endblock %}

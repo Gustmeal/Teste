@@ -42,6 +42,14 @@ CONFIG_INICIAL = [
      'Grava (1) ou não (0) as navegações/consultas sem alteração de dados.'),
     ('DIAS_RETENCAO', '0',
      'Dias de histórico mantidos pela rotina de limpeza (0 = guardar para sempre).'),
+    ('IMPACTO_IGNORAR_APPS', 'auth,auditoria_v2,audit,presenca,notificacoes,chat,feedback',
+     'Impacto do Portal: blueprints que NÃO contam como uso de processo (login, auditoria, chat...), '
+     'separados por vírgula.'),
+    ('IMPACTO_HORAS_DIA', '8',
+     'Impacto do Portal: horas de uma jornada de trabalho (para converter horas economizadas em '
+     'dias e em pessoas em tempo integral).'),
+    ('IMPACTO_CUSTO_HORA', '0',
+     'Impacto do Portal: custo médio da hora de trabalho em R$ (ex.: 85,50). 0 = não mostra valor em R$.'),
 ]
 
 _TTL_SEGUNDOS = 60

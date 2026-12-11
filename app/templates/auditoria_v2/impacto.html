@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+
+{% block title %}Auditoria V2 - Impacto do Portal{% endblock %}
+
+{% macro num(valor, casas=1) -%}
+{%- if valor is none -%}-{%- else -%}{{ ("{:,." ~ casas ~ "f}").format(valor|float).replace(',', 'X').replace('.', ',').replace('X', '.') }}{%- endif -%}
+{%- endmacro %}
+
+{% macro link_periodo(extra) -%}
+{%- set p = dict(args) -%}
+{%- for k, v in extra.items() -%}{%- set _ = p.update({k: v}) -%}{%- endfor -%}
+{{ url_for('auditoria_v2.impacto', **p) }}
+{%- endmacro %}
+
+{% block content %}
+<div class="container-fluid mt-4" style="max-width: 1500px;">
+    {% include 'auditoria_v2/_nav.html' %}
+
+    {# ---------------- Filtros ---------------- #}
+    <form method="GET" class="card shadow-sm mb-3" id="formImpacto">
+        <div class="card-body py-2 d-flex align-items-end flex-wrap" style="gap: 12px;">
+            <div>
+                <label class="form-label small mb-1 fw-semibold" for="selPeriodo">Período</label>
+                <select id="selPeriodo" name="periodo" class="form-select form-select-sm" style="width: auto;">
+                    {% for valor, rotulo in opcoes_periodo %}
+                    <option value="{{ valor }}" {% if valor == atalho %}selected{% endif %}>{{ rotulo }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div id="boxDatas" style="{% if atalho != 'outro' %}display: none;{% endif %}">
+                <label class="form-label small mb-1 fw-semibold">De / até</label>
+                <div class="d-flex" style="gap: 6px;">
+                    <input type="date" name="dt_ini" class="form-control form-control-sm" value="{{ ini.strftime('%Y-%m-%d') }}">
+                    <input type="date" name="dt_fim" class="form-control form-control-sm" value="{{ fim.strftime('%Y-%m-%d') }}">
+                </div>
+            </div>
+            <div>
+                <label class="form-label small mb-1 fw-semibold" for="selArea">Área</label>
+                <select id="selArea" name="area" class="form-select form-select-sm" style="width: auto;">
+                    <option value="">Todas as áreas</option>
+                    {% for a in r.opcoes_area %}
+                    <option value="{{ a }}" {% if a == r.area_sel %}selected{% endif %}>{{ a }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter me-1"></i>Aplicar</button>
+            <div class="ms-auto d-flex flex-wrap" style="gap: 8px;">
+                <a href="{{ url_for('auditoria_v2.impacto_estimativas') }}" class="btn btn-outline-primary btn-sm">
+                    <i class="fas fa-stopwatch me-1"></i>Estimativas de tempo
+                </a>
+                <a href="{{ url_for('auditoria_v2.exportar_impacto', **args) }}" class="btn btn-outline-success btn-sm js-ignore-loading">
+                    <i class="fas fa-file-excel me-1"></i>Exportar Excel
+                </a>
+            </div>
+        </div>
+        <div class="card-footer bg-white py-1">
+            <small class="text-muted">
+                {{ ini.strftime('%d/%m/%Y') }} a {{ fim.strftime('%d/%m/%Y') }} · {{ r.kpis.dias_uteis }} dias úteis com registro de uso{% if r.ini_efetivo > ini %} (a partir de {{ r.ini_efetivo.strftime('%d/%m/%Y') }}){% endif %}
+                {% if r.area_sel %}· área <strong>{{ r.area_sel }}</strong>{% endif %}
+                {% if r.inicio_dados %}· uso registrado desde {{ r.inicio_dados.strftime('%d/%m/%Y') }} (início da Auditoria V2){% endif %}
+                · calculado às {{ r.gerado_em.strftime('%H:%M') }} (atualiza a cada 10 min)
+            </small>
+        </div>
+    </form>
+
+    {% if r.kpis.apps_usados and r.kpis.apps_com_estimativa < r.kpis.apps_usados %}
+    <div class="alert alert-warning py-2 d-flex align-items-center flex-wrap" style="gap: 8px;">
+        <i class="fas fa-info-circle"></i>
+        <span>As horas economizadas consideram só os aplicativos com estimativa de tempo cadastrada:
+            <strong>{{ r.kpis.apps_com_estimativa }} de {{ r.kpis.apps_usados }}</strong> aplicativos usados no período
+            ({{ r.kpis.cobertura_pct }}%). Quanto mais estimativas, mais completo o número.</span>
+        <a href="{{ url_for('auditoria_v2.impacto_estimativas') }}" class="btn btn-sm btn-warning ms-auto">Cadastrar estimativas</a>
+    </div>
+    {% endif %}
+
+    {# ---------------- Indicadores ---------------- #}
+    <div class="row g-3 mb-3">
+        <div class="col-md-6 col-xl-3">
+            <div class="card shadow-sm h-100" style="border-left: 4px solid var(--bs-success);">
+                <div class="card-body py-3">
+                    <div class="text-muted small"><i class="fas fa-hourglass-half me-1"></i>Horas economizadas</div>
+                    <div class="fw-bold text-success" style="font-size: 2rem;">{{ num(r.kpis.horas, 1) }} h</div>
+                    <div class="small text-muted">
+                        ≈ {{ num(r.kpis.dias_trabalho, 1) }} dias de trabalho ({{ r.horas_dia }}h)
+                        {% if r.kpis.pessoas_tempo_integral is not none %}<br>≈ {{ num(r.kpis.pessoas_tempo_integral, 2) }} pessoa(s) em tempo integral no período{% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card shadow-sm h-100" style="border-left: 4px solid var(--bs-primary);">
+                <div class="card-body py-3">
+                    <div class="text-muted small"><i class="fas fa-chart-line me-1"></i>Ritmo anual estimado</div>
+                    <div class="fw-bold text-primary" style="font-size: 2rem;">{{ num(r.kpis.ritmo_anual, 0) }}{% if r.kpis.ritmo_anual is not none %} h/ano{% endif %}</div>
+                    <div class="small text-muted">
+                        mantido o ritmo do período, em todos os dias úteis do ano
+                        {% if r.kpis.valor is not none %}<br>valor no período: <strong>R$ {{ num(r.kpis.valor, 2) }}</strong> (R$ {{ num(r.custo_hora, 2) }}/h){% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card shadow-sm h-100" style="border-left: 4px solid var(--bs-info);">
+                <div class="card-body py-3">
+                    <div class="text-muted small"><i class="fas fa-hands-helping me-1"></i>Vezes que o portal ajudou</div>
+                    <div class="fw-bold text-info" style="font-size: 2rem;">{{ r.kpis.usos|mil }}</div>
+                    <div class="small text-muted">pessoa × aplicativo × dia ·
+                        {{ r.kpis.exportacoes|mil }} relatórios · {{ r.kpis.gravacoes|mil }} gravações</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card shadow-sm h-100" style="border-left: 4px solid var(--bs-dark);">
+                <div class="card-body py-3">
+                    <div class="text-muted small"><i class="fas fa-users me-1"></i>Pessoas e acessos</div>
+                    <div class="fw-bold" style="font-size: 2rem;">{{ r.kpis.pessoas|mil }}
+                        {% if r.kpis.empregados %}<small class="text-muted" style="font-size: 1rem;">de {{ r.kpis.empregados|mil }}</small>{% endif %}</div>
+                    <div class="small text-muted">
+                        {% if r.kpis.adocao_pct is not none %}{{ r.kpis.adocao_pct }}% dos empregados ativos · {% endif %}
+                        {{ r.kpis.logins|mil }} acessos (logins) · {{ r.kpis.apps_usados }} aplicativos
+                        {% if not r.area_sel %}· {{ r.kpis.areas }} áreas{% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ---------------- Evolução mensal ---------------- #}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-white fw-semibold">Evolução mensal: horas economizadas e pessoas que usaram</div>
+        <div class="card-body"><div style="height: 280px;"><canvas id="grafMensal"></canvas></div></div>
+    </div>
+
+    {# ---------------- Dependência por área ---------------- #}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
+            <span class="fw-semibold"><i class="fas fa-sitemap me-1"></i>Dependência do portal por área</span>
+            <small class="text-muted">
+                Índice de 0 a 100:
+                {% for titulo, descricao in r.explicacao_indice %}<span title="{{ descricao }}" style="cursor: help; border-bottom: 1px dotted;">{{ titulo }}</span>{% if not loop.last %} + {% endif %}{% endfor %}
+                · {% for n in r.niveis %}<span class="badge bg-{{ n.cor }}">{{ n.rotulo }} ≥ {{ n.minimo }}</span> {% endfor %}
+            </small>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm mb-0" style="vertical-align: middle;">
+                <thead class="table-light">
+                    <tr>
+                        <th>Área</th>
+                        <th class="text-end" title="Empregados ativos / cadastrados no portal / pessoas que usaram no período">Empregados · Cadastr. · Usaram</th>
+                        <th class="text-end" title="Pessoas que usaram ÷ empregados ativos">Adoção</th>
+                        <th class="text-end" title="Média de dias de uso por pessoa ÷ dias úteis">Frequência</th>
+                        <th class="text-end" title="Aplicativos usados pela área">Aplicativos</th>
+                        <th class="text-end">Acessos</th>
+                        <th class="text-end" title="pessoa × aplicativo × dia">Vezes que ajudou</th>
+                        <th class="text-end">Horas economizadas</th>
+                        <th style="min-width: 170px;">Índice de dependência</th>
+                        <th>Principais aplicativos</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for a in r.areas %}
+                    <tr {% if a.area == r.area_sel %}class="table-primary"{% endif %}>
+                        <td><a href="{{ link_periodo({'area': a.area}) }}" class="fw-semibold">{{ a.area }}</a></td>
+                        <td class="text-end"><small>{{ a.empregados|mil }} · {{ a.cadastrados|mil }} · <strong>{{ a.pessoas|mil }}</strong></small></td>
+                        <td class="text-end">{{ (a.adocao_pct ~ '%') if a.adocao_pct is not none else '-' }}</td>
+                        <td class="text-end" title="{{ num(a.dias_medios, 1) }} dias de uso por pessoa">{{ (a.frequencia_pct ~ '%') if a.frequencia_pct is not none else '-' }}</td>
+                        <td class="text-end">{{ a.qtde_apps }}</td>
+                        <td class="text-end">{{ a.logins|mil }}</td>
+                        <td class="text-end">{{ a.usos|mil }}</td>
+                        <td class="text-end fw-semibold text-success">{{ num(a.horas, 1) }} h</td>
+                        <td>
+                            {% if a.indice is not none %}
+                            <div class="d-flex align-items-center" style="gap: 6px;">
+                                <div class="progress flex-grow-1" style="height: 10px;">
+                                    <div class="progress-bar bg-{{ a.cor }}" style="width: {{ a.indice }}%;"></div>
+                                </div>
+                                <strong style="width: 28px; text-align: right;">{{ a.indice }}</strong>
+                                <span class="badge bg-{{ a.cor }}">{{ a.nivel }}</span>
+                            </div>
+                            {% else %}
+                            <small class="text-muted" title="Usuários sem vínculo com o cadastro de empregados">não se aplica</small>
+                            {% endif %}
+                        </td>
+                        <td><small>{{ a.principais_apps|join(', ') or '-' }}</small></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="10" class="text-center text-muted py-3">Sem uso registrado no período.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {# ---------------- Mapa de uso área x aplicativo ---------------- #}
+    {% if r.mapa and r.mapa.colunas %}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-white fw-semibold">
+            <i class="fas fa-th me-1"></i>Mapa de uso: vezes que cada área usou cada aplicativo
+            <small class="text-muted fw-normal">(pessoa × dia · {{ r.mapa.colunas|length }} aplicativos mais usados)</small>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0 text-center" style="vertical-align: middle; font-size: .85rem;">
+                <thead class="table-light">
+                    <tr>
+                        <th class="text-start">Área</th>
+                        {% for c in r.mapa.colunas %}<th style="min-width: 80px; font-weight: 600;"><small>{{ c }}</small></th>{% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                {% for linha in r.mapa.linhas %}
+                    <tr>
+                        <td class="text-start fw-semibold"><a href="{{ link_periodo({'area': linha.area}) }}">{{ linha.area }}</a></td>
+                        {% for cel in linha.celulas %}
+                        <td style="{% if cel.qtde %}background: rgba(31, 78, 121, {{ cel.alfa }});{% if cel.escuro %} color: #fff;{% endif %}{% endif %}">
+                            {{ cel.qtde|mil if cel.qtde else '' }}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {# ---------------- Por aplicativo ---------------- #}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold">
+            <i class="fas fa-th-large me-1"></i>Impacto por aplicativo{% if r.area_sel %} na área {{ r.area_sel }}{% endif %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm mb-0" style="vertical-align: middle;">
+                <thead class="table-light">
+                    <tr>
+                        <th>Aplicativo</th>
+                        {% if not r.area_sel %}<th>Áreas</th>{% endif %}
+                        <th class="text-end">Pessoas</th>
+                        <th class="text-end">Vezes que ajudou</th>
+                        <th class="text-end">Relatórios</th>
+                        <th class="text-end">Gravações</th>
+                        <th class="text-end">Formulários</th>
+                        <th class="text-end">Consultas</th>
+                        <th>Estimativa (min economizados)</th>
+                        <th class="text-end">Horas economizadas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for a in r.apps %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('auditoria_v2.atividades', blueprint=a.blueprint, dt_ini=ini.strftime('%Y-%m-%d'), dt_fim=fim.strftime('%Y-%m-%d')) }}">{{ a.nome }}</a>
+                            {% if a.categoria %}<br><small class="text-muted">{{ a.categoria }}</small>{% endif %}
+                        </td>
+                        {% if not r.area_sel %}<td><small>{{ a.areas|join(', ') }}</small></td>{% endif %}
+                        <td class="text-end">{{ a.pessoas|mil }}</td>
+                        <td class="text-end">{{ a.usos|mil }}</td>
+                        <td class="text-end">{{ a.exportacoes|mil }}</td>
+                        <td class="text-end">{{ a.gravacoes|mil }}</td>
+                        <td class="text-end">{{ a.formularios|mil }}</td>
+                        <td class="text-end">{{ a.consultas|mil }}</td>
+                        <td>
+                            {% for g in a.regras %}<span class="badge bg-light text-dark border me-1">{{ g.unidade }}: {{ num(g.minutos, 1) }} min</span>{% endfor %}
+                            {% if not a.tem_estimativa %}
+                            <a href="{{ url_for('auditoria_v2.impacto_estimativas', app=a.blueprint) }}" class="btn btn-sm btn-outline-warning py-0">
+                                <i class="fas fa-plus me-1"></i>Cadastrar
+                            </a>
+                            {% endif %}
+                        </td>
+                        <td class="text-end fw-semibold {% if a.horas %}text-success{% else %}text-muted{% endif %}">{{ num(a.horas, 1) }} h</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="10" class="text-center text-muted py-3">Nenhum aplicativo usado no período.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="dadosImpacto">{{ graficos|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script>
+(function () {
+    var selPeriodo = document.getElementById('selPeriodo');
+    var boxDatas = document.getElementById('boxDatas');
+    selPeriodo.addEventListener('change', function () {
+        boxDatas.style.display = selPeriodo.value === 'outro' ? '' : 'none';
+    });
+
+    var dados = JSON.parse(document.getElementById('dadosImpacto').textContent);
+    if (typeof Chart === 'undefined' || !dados.mensal.length) { return; }
+    var fmt = function (v, casas) {
+        return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    };
+    new Chart(document.getElementById('grafMensal'), {
+        type: 'bar',
+        data: {
+            labels: dados.mensal.map(function (m) { return m.mes; }),
+            datasets: [
+                { label: 'Horas economizadas', data: dados.mensal.map(function (m) { return m.horas; }),
+                  backgroundColor: 'rgba(25, 135, 84, 0.75)', yAxisID: 'y', order: 2 },
+                { label: 'Pessoas que usaram', data: dados.mensal.map(function (m) { return m.pessoas; }),
+                  type: 'line', borderColor: '#1F4E79', backgroundColor: '#1F4E79', tension: 0.25,
+                  pointRadius: 3, yAxisID: 'y1', order: 1 }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                tooltip: { callbacks: { label: function (c) {
+                    return c.dataset.yAxisID === 'y' ? ' ' + fmt(c.parsed.y, 1) + ' h economizadas'
+                                                     : ' ' + fmt(c.parsed.y, 0) + ' pessoas';
+                } } }
+            },
+            scales: {
+                y: { beginAtZero: true, title: { display: true, text: 'Horas' } },
+                y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false },
+                      ticks: { precision: 0 }, title: { display: true, text: 'Pessoas' } }
+            }
+        }
+    });
+})();
+</script>
+{% endblock %}

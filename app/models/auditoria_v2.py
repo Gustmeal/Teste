@@ -13,6 +13,7 @@ As tabelas são criadas automaticamente pelo db.create_all() do create_app().
     AUD_TB005_EVENTO           -> eventos de negócio e segurança (login, logout, login falho, registrar_log...)
     AUD_TB006_APLICATIVO       -> mapeamento blueprint -> nome do aplicativo (editável na tela)
     AUD_TB007_CONFIG           -> parâmetros da auditoria (editáveis na tela)
+    AUD_TB008_TEMPO_PROCESSO   -> estimativas de tempo economizado por aplicativo (Impacto do Portal)
 
 Compatível com Python 3.9 e 3.12.
 """
@@ -38,6 +39,10 @@ class AudRequisicao(db.Model):
         db.Index('IX_AUD_TB001_USUARIO', 'USUARIO_ID', 'DT_INICIO'),
         db.Index('IX_AUD_TB001_APP', 'BLUEPRINT', 'DT_INICIO'),
         db.Index('IX_AUD_TB001_CORREL', 'ID_CORRELACAO'),
+        # Índice de cobertura da tela Impacto do Portal (agregações por período).
+        # Em tabela já existente, criar pelo script sql/auditoria_v2_tabelas.sql.
+        db.Index('IX_AUD_TB001_IMPACTO', 'DT_INICIO',
+                 mssql_include=['USUARIO_ID', 'USUARIO_AREA', 'BLUEPRINT', 'TIPO_ACAO']),
         {'schema': 'BDG'},
     )
 
@@ -199,3 +204,34 @@ class AudConfig(db.Model):
     DESCRICAO = db.Column(db.Unicode(500))
     UPDATED_AT = db.Column(DATA_HORA)
     UPDATED_POR = db.Column(db.Unicode(150))
+
+
+class AudTempoProcesso(db.Model):
+    """
+    Estimativa de tempo economizado por aplicativo (tela Impacto do Portal).
+
+    Cada linha diz: "no aplicativo BLUEPRINT, cada UNIDADE (ex.: uma exportação, um uso
+    por pessoa por dia) levava MIN_MANUAL minutos sem o portal e leva MIN_PORTAL com ele".
+    Economia por ocorrência = MIN_MANUAL - MIN_PORTAL.
+    Exclusão lógica (DELETED_AT). Só uma linha ativa por BLUEPRINT + UNIDADE (validado no backend).
+    Fica fora da captura automática (prefixo AUD_TB00); as mudanças são registradas como evento.
+    """
+    __tablename__ = 'AUD_TB008_TEMPO_PROCESSO'
+    __table_args__ = (
+        db.Index('IX_AUD_TB008_BP', 'BLUEPRINT', 'UNIDADE'),
+        {'schema': 'BDG'},
+    )
+
+    ID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    BLUEPRINT = db.Column(db.String(100), nullable=False)
+    UNIDADE = db.Column(db.String(20), nullable=False)      # USO_DIARIO / EXPORTACAO / ALTERACAO / SUBMISSAO / CONSULTA
+    MIN_MANUAL = db.Column(db.Numeric(9, 2), nullable=False)
+    MIN_PORTAL = db.Column(db.Numeric(9, 2), nullable=False, default=0)
+    DS_PROCESSO = db.Column(db.Unicode(500))                # o que era feito manualmente
+    DS_FONTE = db.Column(db.Unicode(300))                   # de onde veio a estimativa
+    IN_ATIVO = db.Column(db.Boolean, nullable=False, default=True)
+    CREATED_AT = db.Column(DATA_HORA, default=datetime.now)
+    CREATED_POR = db.Column(db.Unicode(150))
+    UPDATED_AT = db.Column(DATA_HORA)
+    UPDATED_POR = db.Column(db.Unicode(150))
+    DELETED_AT = db.Column(DATA_HORA)

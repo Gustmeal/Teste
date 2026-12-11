@@ -64,7 +64,8 @@ def create_app():
         from app.models.quadro_rentabilidade import QuadroRentabilidade
         from app.models.doc_catalogo import Aplicativo, Subaplicativo, TabelaDoc
         from app.models.auditoria_v2 import (AudRequisicao, AudAlteracao, AudAlteracaoCampo,
-                                             AudComandoSql, AudEvento, AudAplicativo, AudConfig)
+                                             AudComandoSql, AudEvento, AudAplicativo, AudConfig,
+                                             AudTempoProcesso)
 
         db.create_all()
 
