@@ -281,8 +281,9 @@ def agregados(ini, fim):
 def estimativas_ativas():
     """{blueprint: {unidade: minutos_economizados}} das estimativas ativas."""
     resultado = {}
+    # IN_ATIVO == True gera "= 1" (o .is_(True) gera "IS 1", que o SQL Server não aceita)
     linhas = AudTempoProcesso.query.filter(AudTempoProcesso.DELETED_AT.is_(None),
-                                           AudTempoProcesso.IN_ATIVO.is_(True)).all()
+                                           AudTempoProcesso.IN_ATIVO == True).all()  # noqa: E712
     for e in linhas:
         economia = _dec(e.MIN_MANUAL) - _dec(e.MIN_PORTAL)
         if economia > 0:
