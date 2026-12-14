@@ -227,27 +227,32 @@
                         </tr>
                     </thead>
                     <tbody>
+                        {# A linha 1 (eh_total) já é o total da conciliação: fica destacada e não há rodapé TOTAL #}
                         {% for item in tabela.linhas %}
-                        <tr>
-                            <td style="text-align: center; color: #858796;">{{ item.id_linha }}</td>
-                            <td style="font-weight: 600; color: #5a5c69; white-space: nowrap;">{{ item.dsc_linha }}</td>
-                            <td style="{{ num }}">{{ valor(item.total.sisgea) }}</td>
-                            <td style="{{ num }}">{{ valor(item.total.balancete) }}</td>
-                            <td style="{{ num }} background: #f3f5fc; font-weight: 700;">{{ valor(item.total.diferenca) }}</td>
+                        {% set fundo = 'background: #eaecf4;' if item.eh_total else '' %}
+                        <tr style="{{ 'font-weight: 700;' if item.eh_total else '' }}">
+                            <td style="text-align: center; color: #858796; {{ fundo }}">{{ item.id_linha }}</td>
+                            <td style="font-weight: 600; color: #5a5c69; white-space: nowrap; {{ fundo }}">
+                                {{ item.dsc_linha }}
+                                {% if item.eh_total %}<span class="badge bg-primary ms-1" style="font-size: 0.68rem;">TOTAL</span>{% endif %}
+                            </td>
+                            <td style="{{ num }} {{ fundo }}">{{ valor(item.total.sisgea) }}</td>
+                            <td style="{{ num }} {{ fundo }}">
+                                {{ valor(item.total.balancete) }}
+                                {% if item.calculado %}
+                                <i class="fas fa-calculator ms-1 text-primary"
+                                   title="Veio zerado na view: preenchido com a soma do balancete de todas as outras linhas"></i>
+                                {% endif %}
+                            </td>
+                            <td style="{{ num }} {{ fundo or 'background: #f3f5fc;' }} font-weight: 700;">{{ valor(item.total.diferenca) }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
-                    <tfoot style="position: sticky; bottom: 0; z-index: 1;">
-                        <tr style="font-weight: 700;">
-                            <td colspan="2" style="background: #eaecf4; border-top: 2px solid #4e73df;">TOTAL</td>
-                            <td style="{{ num }} background: #eaecf4; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.sisgea) }}</td>
-                            <td style="{{ num }} background: #eaecf4; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.balancete) }}</td>
-                            <td style="{{ num }} background: #dde2f3; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.diferenca) }}</td>
-                        </tr>
-                    </tfoot>
                 </table>
             </div>
             <div class="text-muted mt-2" style="font-size: 0.78rem;">
+                A linha {{ linha_total_fco }} já é o total: quando o balancete dela vem zerado na view, recebe a soma do balancete das outras linhas
+                (<i class="fas fa-calculator text-primary"></i>).
                 Diferença = Balancete − SISGEA. Valores somados dos tipos de pessoa:
                 <strong>{{ tabela.tipos_na_tabela | join(', ') if tabela.tipos_na_tabela else '-' }}</strong>.
                 {% if fonte == FONTE_HISTORICO %}No histórico é exibida a diferença gravada ao guardar o FCO (valor inteiro).{% endif %}

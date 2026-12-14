@@ -97,6 +97,10 @@ TAM_TIPO_PESSOA = 2     # varchar(2)
 INT_MIN, INT_MAX = -2147483648, 2147483647   # VR_DIFERENCA é int
 
 FONTE_PREVIA = 'previa'
+# Linha do FCO que já é o TOTAL da conciliação (ID_LINHA da COR_TB030).
+# Quando o VR_BALANCETE dela vem zerado na view, o portal preenche com a soma do
+# balancete de todas as outras linhas (mesma data e tipo de pessoa).
+LINHA_TOTAL_FCO = 1
 FONTE_HISTORICO = 'historico'
 
 
@@ -288,6 +292,7 @@ def _normalizar_linha(r, historico=False):
         'vr_balancete': balancete,
         'vr_diferenca': diferenca,
         'id_previa': r.get('ID_PREVIA'),
+        'balancete_calculado': False,
     }
 
 
@@ -301,9 +306,34 @@ def _ler_view():
         FROM {VW_VALORES_MES}
     """)
     linhas = [_normalizar_linha(dict(r)) for r in db.session.execute(sql).mappings().all()]
+    _preencher_linha_total(linhas)
     linhas.sort(key=lambda l: (l['id_linha'], l['tipo_pessoa']))
     g._cc_view = linhas
     return linhas
+
+
+def _preencher_linha_total(linhas):
+    """
+    A linha LINHA_TOTAL_FCO (linha 1) já é o total da conciliação.
+    - SISGEA: fica como vem da view.
+    - Balancete: se vier zerado (ou vazio), recebe a soma do VR_BALANCETE de todas
+      as outras linhas da mesma DT_REFERENCIA e TIPO_PESSOA; a diferença é recalculada.
+    Altera a lista recebida (é a mesma usada na tela, no Excel e no Guardar FCO).
+    """
+    grupos = {}
+    for l in linhas:
+        grupos.setdefault((l['dt_referencia'], l['tipo_pessoa']), []).append(l)
+    for itens in grupos.values():
+        totais = [l for l in itens if l['id_linha'] == LINHA_TOTAL_FCO]
+        if not totais:
+            continue
+        soma = sum(((l['vr_balancete'] or Decimal('0')) for l in itens if l['id_linha'] != LINHA_TOTAL_FCO),
+                   Decimal('0'))
+        for t in totais:
+            if not t['vr_balancete']:          # None ou 0
+                t['vr_balancete'] = soma
+                t['vr_diferenca'] = soma - (t['vr_sisgea'] or Decimal('0'))
+                t['balancete_calculado'] = True
 
 
 def _ler_historico(dt_ref):
@@ -403,8 +433,11 @@ def _montar_tabela(linhas_db):
     for l in linhas_db:
         chave = l['id_linha']
         if chave not in por_linha:
-            por_linha[chave] = {'id_linha': l['id_linha'], 'dsc_linha': l['dsc_linha'], 'total': _zerado()}
+            por_linha[chave] = {'id_linha': l['id_linha'], 'dsc_linha': l['dsc_linha'], 'total': _zerado(),
+                                'eh_total': l['id_linha'] == LINHA_TOTAL_FCO, 'calculado': False}
             ordem.append(chave)
+        if l.get('balancete_calculado'):
+            por_linha[chave]['calculado'] = True
         for destino in (por_linha[chave]['total'], totais):
             destino['sisgea'] += l['vr_sisgea'] or Decimal('0')
             destino['balancete'] += l['vr_balancete'] or Decimal('0')
@@ -1255,6 +1288,7 @@ def balancete():
         opcoes_tipos=opcoes_tipos,
         tabela=tabela,
         previa_indisponivel=previa_indisponivel,
+        linha_total_fco=LINHA_TOTAL_FCO,
         fmt=_fmt_br,
         FONTE_PREVIA=FONTE_PREVIA,
         FONTE_HISTORICO=FONTE_HISTORICO,
@@ -1423,20 +1457,12 @@ def balancete_exportar():
             cel.border = borda
             if c >= 3:
                 cel.number_format = formato
+            if item.get('eh_total'):
+                cel.fill = cinza
+                cel.font = negrito
         linha_excel += 1
 
-    ws.cell(row=linha_excel, column=1, value='TOTAL')
-    ws.merge_cells(start_row=linha_excel, start_column=1, end_row=linha_excel, end_column=2)
-    t = tabela['totais']
-    for c, valor in enumerate([float(t['sisgea']), float(t['balancete']), float(t['diferenca'])], start=3):
-        ws.cell(row=linha_excel, column=c, value=valor)
-    for c in range(1, ultima_col + 1):
-        cel = ws.cell(row=linha_excel, column=c)
-        cel.fill = cinza
-        cel.font = negrito
-        cel.border = borda
-        if c >= 3:
-            cel.number_format = formato
+    # Sem linha TOTAL no fim: a linha LINHA_TOTAL_FCO (linha 1) já é o total
 
     ws.column_dimensions['A'].width = 8
     ws.column_dimensions['B'].width = 48
