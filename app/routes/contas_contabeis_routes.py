@@ -502,15 +502,22 @@ def vinculacao():
 @login_required
 @sistema_requerido(SISTEMA)
 def vinculacao_salvar():
-    """Grava o ID_LINHA (COR_TB030) na conta escolhida da COR_TB031."""
+    """
+    Grava na conta escolhida da COR_TB031 o ID_LINHA (COR_TB030) e o TIPO_PESSOA.
+    Serve tanto para vincular quanto para editar a vinculação.
+    """
     dados = request.get_json(silent=True) or {}
     co_conta = str(dados.get('co_conta') or '').strip()
     ok, id_linha = _ler_id_linha(dados.get('id_linha'))
+    altera_tipo = 'tipo_pessoa' in dados
+    tipo_pessoa = str(dados.get('tipo_pessoa') or '').strip().upper() or None
 
     if not co_conta:
         return _json_erro('Selecione a conta contábil.')
     if not ok:
         return _json_erro('Linha do FCO inválida.')
+    if tipo_pessoa and len(tipo_pessoa) > TAM_TIPO_PESSOA:
+        return _json_erro('O tipo de pessoa aceita no máximo {} caracteres.'.format(TAM_TIPO_PESSOA))
 
     try:
         conta = _buscar_conta(co_conta)
@@ -520,26 +527,35 @@ def vinculacao_salvar():
             return _json_erro('A linha {} não existe na tabela de itens do FCO.'.format(id_linha), 404)
 
         id_anterior = int(conta['ID_LINHA']) if conta['ID_LINHA'] is not None else None
-        if id_anterior == id_linha:
-            return jsonify({'sucesso': True, 'mensagem': 'A conta já estava vinculada a essa linha.'})
+        tipo_anterior = (conta['TIPO_PESSOA'] or '').strip().upper() or None
+        if not altera_tipo:
+            tipo_pessoa = tipo_anterior   # chamada antiga sem o campo: mantém o tipo
+
+        if id_anterior == id_linha and tipo_anterior == tipo_pessoa:
+            return jsonify({'sucesso': True, 'mensagem': 'Nada foi alterado: a conta já estava com essa linha e esse tipo de pessoa.'})
 
         db.session.execute(text(f"""
             UPDATE {TB_CONTAS}
-            SET [ID_LINHA] = :id_linha
+            SET [ID_LINHA] = :id_linha, [TIPO_PESSOA] = :tipo
             WHERE [CO_CONTA] = :c
-        """), {'id_linha': id_linha, 'c': co_conta})
+        """), {'id_linha': id_linha, 'tipo': tipo_pessoa, 'c': co_conta})
         db.session.commit()
+
+        def _txt_linha(v):
+            return v if v is not None else 'sem vínculo'
+
+        def _txt_tipo(v):
+            return v if v else 'sem tipo'
 
         registrar_log(
             acao='editar',
             entidade='contas_contabeis_vinculacao',
             entidade_id=co_conta,
-            descricao='Vinculação da conta {} alterada de {} para {}'.format(
-                co_conta,
-                id_anterior if id_anterior is not None else 'sem vínculo',
-                id_linha if id_linha is not None else 'sem vínculo'),
-            dados_antigos={'CO_CONTA': co_conta, 'ID_LINHA': id_anterior},
-            dados_novos={'CO_CONTA': co_conta, 'ID_LINHA': id_linha},
+            descricao='Vinculação da conta {}: linha {} -> {}; tipo de pessoa {} -> {}'.format(
+                co_conta, _txt_linha(id_anterior), _txt_linha(id_linha),
+                _txt_tipo(tipo_anterior), _txt_tipo(tipo_pessoa)),
+            dados_antigos={'CO_CONTA': co_conta, 'ID_LINHA': id_anterior, 'TIPO_PESSOA': tipo_anterior},
+            dados_novos={'CO_CONTA': co_conta, 'ID_LINHA': id_linha, 'TIPO_PESSOA': tipo_pessoa},
         )
         return jsonify({'sucesso': True, 'mensagem': 'Vinculação da conta {} salva com sucesso.'.format(co_conta)})
     except Exception as e:

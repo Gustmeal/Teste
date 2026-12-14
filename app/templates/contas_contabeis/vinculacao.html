@@ -75,13 +75,13 @@
     <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;" id="cardVincular">
         <div style="{{ cab_secao }}">
             <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
-                <i class="fas fa-link me-2"></i>Vincular conta a uma linha do FCO
+                <i class="fas fa-link me-2"></i>Vincular conta a uma linha do FCO e tipo de pessoa
             </h5>
         </div>
         <div class="card-body" style="padding: 1.25rem;">
             {% if contas %}
             <div class="row g-3 align-items-end">
-                <div class="col-lg-5">
+                <div class="col-lg-4">
                     <label for="selConta" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
                         Conta contábil
                     </label>
@@ -89,14 +89,27 @@
                         <option value="">Digite para pesquisar a conta...</option>
                         {% for c in contas %}
                         <option value="{{ c.co_conta }}"
-                                data-id-linha="{{ c.id_linha if c.id_linha is not none else '' }}">
+                                data-id-linha="{{ c.id_linha if c.id_linha is not none else '' }}"
+                                data-tipo="{{ c.tipo_pessoa or '' }}">
                             {{ c.co_conta }}{% if c.tipo_pessoa %} ({{ c.tipo_pessoa }}){% endif %} —
                             {% if c.id_linha is not none %}{{ c.id_linha }} - {{ c.dsc_linha }}{% else %}sem vínculo{% endif %}
                         </option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-lg-5">
+                <div class="col-lg-2">
+                    <label for="selTipo" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
+                        Tipo de pessoa
+                    </label>
+                    {# Opções vêm do banco (tipos já usados na COR_TB031 / COR_TB032) #}
+                    <select id="selTipo" class="form-select">
+                        <option value="">— Sem tipo —</option>
+                        {% for t in tipos_pessoa %}
+                        <option value="{{ t }}">{{ t }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-lg-4">
                     <label for="selLinha" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
                         Linha do FCO
                     </label>
@@ -289,10 +302,17 @@
         $('#selLinha').select2(opcoesSelect2);
 
         // Ao escolher a conta, já mostra a linha atual dela
+        // Ao escolher a conta, já mostra a linha e o tipo de pessoa atuais dela
         $('#selConta').on('change', function () {
             const opt = this.options[this.selectedIndex];
             const idLinha = opt ? (opt.getAttribute('data-id-linha') || '') : '';
+            const tipo = opt ? (opt.getAttribute('data-tipo') || '') : '';
             $('#selLinha').val(idLinha).trigger('change');
+            const selTipo = document.getElementById('selTipo');
+            if (tipo && !Array.prototype.some.call(selTipo.options, function (o) { return o.value === tipo; })) {
+                selTipo.appendChild(new Option(tipo, tipo));
+            }
+            selTipo.value = tipo;
         });
     }
     $('#novaLinha').select2(Object.assign({}, opcoesSelect2, {dropdownParent: $('#modalNovaConta')}));
@@ -305,10 +325,11 @@
             e.stopImmediatePropagation();
             const conta = $('#selConta').val();
             const linha = $('#selLinha').val();
+            const tipo = document.getElementById('selTipo').value;
             if (!conta) { mostrarMensagem('ccMensagem', 'warning', 'Selecione a conta contábil.'); return; }
 
             btnVincular.disabled = true;
-            postar(URL_SALVAR, {co_conta: conta, id_linha: linha})
+            postar(URL_SALVAR, {co_conta: conta, id_linha: linha, tipo_pessoa: tipo})
                 .then(function (d) {
                     if (d.sucesso) {
                         mostrarMensagem('ccMensagem', 'success', d.mensagem);
