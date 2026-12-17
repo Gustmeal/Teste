@@ -505,20 +505,12 @@ def index():
 @login_required
 @sistema_requerido(SISTEMA)
 def conciliacoes():
-    """Página que reúne as conciliações: SISGEA X BALANCETE e SISGEA X FCO."""
-    db.session.expire_all()
-    resumo = {'status': None, 'status_fco': None}
-    try:
-        resumo['status'] = _status_previa()
-    except Exception as e:
-        db.session.rollback()
-        print(f"[contas_contabeis] Erro ao ler a situação da prévia: {e}")
-    try:
-        resumo['status_fco'] = _cf_status()
-    except Exception as e:
-        db.session.rollback()
-        print(f"[contas_contabeis] Erro ao ler a prévia SISGEA X FCO: {e}")
-    return render_template('contas_contabeis/conciliacoes.html', resumo=resumo)
+    """
+    Página que reúne as conciliações: SISGEA X BALANCETE e SISGEA X FCO.
+    Não consulta as views aqui (COR_VW004 / COR_VW013 são pesadas): cada uma só
+    é executada quando a pessoa entra na conciliação dela.
+    """
+    return render_template('contas_contabeis/conciliacoes.html')
 
 
 # =========================================================================
