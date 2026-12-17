@@ -2587,13 +2587,6 @@ def conciliacao_fco_exportar():
             if c >= 4:
                 cel.number_format = formato
         n += 1
-    ws.cell(row=n, column=1, value='TOTAL')
-    t = tabela['totais']
-    for c, v in enumerate([float(t['vr_fco']), float(t['vr_sisgea']), float(t['dif'])], start=4):
-        ws.cell(row=n, column=c, value=v).number_format = formato
-    for c in range(1, len(cab) + 1):
-        ws.cell(row=n, column=c).fill = cinza
-        ws.cell(row=n, column=c).font = negrito
     for col, larg in zip('ABCDEF', (14, 14, 48, 20, 24, 18)):
         ws.column_dimensions[col].width = larg
     ws.freeze_panes = 'A5'
