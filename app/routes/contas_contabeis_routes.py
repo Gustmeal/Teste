@@ -11,10 +11,17 @@ Rotas do módulo FCO (vinculação de contas e SISGEA x Balancete).
    - Nova conta: INSERT de uma nova linha na COR_TB031.
 
 1b. Vinculação SISGEA X FCO -> BDG.COR_TB037_FCO_LINHAS_SISGEA
-   - Mesmo funcionamento da vinculação das contas: escolhe a linha do SISGEA
-     (ID_FCO_LINHA / DSC_FCO_LINHA) e grava o ID_LINHA da COR_TB030.
-   - pkLinhaContabil não aparece na tela; é usado só como chave do UPDATE.
-   - Nova linha: INSERT na COR_TB037 (pk por IDENTITY ou MAX + 1).
+   - Colunas: ID_ITEM, ID_LINHA, DSC_FCO_LINHA, CAMPO_SISGEA.
+   - Vincular = gravar o CAMPO_SISGEA da linha (lista vinda da view
+     BDG.COR_VW014_FCO_CAMPOS_SISGEA). A tabela não tem chave: a linha é
+     localizada pelos valores originais (ID_ITEM, ID_LINHA, DSC, CAMPO).
+   - Nova linha: INSERT na COR_TB037.
+
+1d. Conciliação SISGEA X FCO
+   - Prévia: BDG.COR_VW013_FCO_CONCILIACAO_FCOxSISGEA
+   - Histórico: BDG.COR_TB042_FCO_CONCILIACAO_FCOxSISGEA (clone da view)
+   - Mesma regra da SISGEA X BALANCETE: a prévia só aparece se a data dela
+     não estiver no histórico; "Guardar FCO" copia a view para a TB042.
 
 1c. Vinculação FCO X BALANCETE -> BDG.COR_TB041_FCO_VINC_ITEM_LINHA_CONTA
    - Cada vínculo = agrupamento (COR_TB034) + item (COR_TB036) + linha
@@ -83,6 +90,9 @@ TB_CONTAS = '[BDG].[COR_TB031_FCO_CONTAS_CONTABEIS]'
 TB_DIFERENCAS = '[BDG].[COR_TB032_FCO_DIFERENCAS]'
 TB_LINHAS_SISGEA = '[BDG].[COR_TB037_FCO_LINHAS_SISGEA]'
 TB_LINHAS_SISGEA_OBJ = 'BDG.COR_TB037_FCO_LINHAS_SISGEA'
+VW_CAMPOS_SISGEA = '[BDG].[COR_VW014_FCO_CAMPOS_SISGEA]'
+VW_CONC_FCO_SISGEA = '[BDG].[COR_VW013_FCO_CONCILIACAO_FCOxSISGEA]'
+TB_CONC_FCO_SISGEA = '[BDG].[COR_TB042_FCO_CONCILIACAO_FCOxSISGEA]'
 TB_BALANCETE = '[BDG].[COR_TB012_BALANCETE]'
 TB_AGRUP_CONTABIL = '[BDG].[COR_TB034_FCO_AGRUPAMENTO_CONTABIL]'
 TB_ITENS_SISGEA = '[BDG].[COR_TB036_FCO_ITENS_SISGEA]'
@@ -495,14 +505,19 @@ def index():
 @login_required
 @sistema_requerido(SISTEMA)
 def conciliacoes():
-    """Página que reúne as conciliações (por enquanto: SISGEA X BALANCETE)."""
+    """Página que reúne as conciliações: SISGEA X BALANCETE e SISGEA X FCO."""
     db.session.expire_all()
-    resumo = {'status': None}
+    resumo = {'status': None, 'status_fco': None}
     try:
         resumo['status'] = _status_previa()
     except Exception as e:
         db.session.rollback()
         print(f"[contas_contabeis] Erro ao ler a situação da prévia: {e}")
+    try:
+        resumo['status_fco'] = _cf_status()
+    except Exception as e:
+        db.session.rollback()
+        print(f"[contas_contabeis] Erro ao ler a prévia SISGEA X FCO: {e}")
     return render_template('contas_contabeis/conciliacoes.html', resumo=resumo)
 
 
@@ -655,11 +670,13 @@ def vinculacoes():
     e FCO X BALANCETE (COR_TB041)."""
     db.session.expire_all()
     resumo = {'contas': {'qtd': 0, 'sem': 0}, 'fco': {'qtd': 0, 'sem': 0}, 'fco_bal': {'qtd': 0, 'sem': 0}}
-    for chave, tabela in (('contas', TB_CONTAS), ('fco', TB_LINHAS_SISGEA)):
+    # coluna que define "sem vínculo" em cada tabela
+    for chave, tabela, coluna in (('contas', TB_CONTAS, 'ID_LINHA'), ('fco', TB_LINHAS_SISGEA, 'CAMPO_SISGEA')):
         try:
             r = db.session.execute(text(f"""
                 SELECT COUNT(1) AS QTD,
-                       SUM(CASE WHEN [ID_LINHA] IS NULL THEN 1 ELSE 0 END) AS SEM_VINCULO
+                       SUM(CASE WHEN [{coluna}] IS NULL OR LTRIM(RTRIM(CAST([{coluna}] AS varchar(200)))) = ''
+                                THEN 1 ELSE 0 END) AS SEM_VINCULO
                 FROM {tabela}
             """)).mappings().first()
             resumo[chave]['qtd'] = int(r['QTD'] or 0) if r else 0
@@ -677,32 +694,19 @@ def vinculacoes():
 
 
 # =========================================================================
-# VINCULAÇÃO SISGEA X FCO (COR_TB037 x COR_TB030)
+# VINCULAÇÃO SISGEA X FCO (COR_TB037 x campos da COR_VW014)
 # =========================================================================
+#
+# COR_TB037_FCO_LINHAS_SISGEA: ID_ITEM, ID_LINHA, DSC_FCO_LINHA, CAMPO_SISGEA
+# Vincular = preencher o CAMPO_SISGEA da linha com um campo da COR_VW014.
+# A tabela não tem chave primária: a linha é localizada pelos 4 valores originais.
 
-def _metadados_tb037():
-    """
-    Tipo e tamanho das colunas da COR_TB037 lidos do próprio banco
-    (INFORMATION_SCHEMA), para validar e limitar os campos sem fixar nada
-    no código. Também diz se o pkLinhaContabil é IDENTITY.
-    """
-    sql = text("""
-        SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = 'BDG' AND TABLE_NAME = 'COR_TB037_FCO_LINHAS_SISGEA'
-    """)
-    colunas = {}
-    for r in db.session.execute(sql).mappings().all():
-        tamanho = r['CHARACTER_MAXIMUM_LENGTH']
-        colunas[r['COLUMN_NAME'].upper()] = {
-            'tipo': (r['DATA_TYPE'] or '').lower(),
-            'tamanho': int(tamanho) if tamanho is not None and int(tamanho) > 0 else None,
-        }
-    identidade = db.session.execute(text(
-        "SELECT COLUMNPROPERTY(OBJECT_ID(:obj), 'pkLinhaContabil', 'IsIdentity')"
-    ), {'obj': TB_LINHAS_SISGEA_OBJ}).scalar()
-    return colunas, bool(identidade)
-
+COLS_TB037 = [
+    ('ID_ITEM', 'item', 'item'),
+    ('ID_LINHA', 'linha', 'linha'),
+    ('DSC_FCO_LINHA', 'descrição da linha', 'dsc'),
+    ('CAMPO_SISGEA', 'campo do SISGEA', 'campo'),
+]
 
 TIPOS_INTEIROS = ('tinyint', 'smallint', 'int', 'bigint')
 TIPOS_NUMERICOS = TIPOS_INTEIROS + ('decimal', 'numeric', 'float', 'real', 'money', 'smallmoney')
@@ -732,33 +736,63 @@ def _validar_campo_tb037(valor, meta, rotulo, obrigatorio=True):
     return True, texto, ''
 
 
-def _listar_linhas_sisgea():
-    """Linhas da COR_TB037 com a descrição da linha do FCO (COR_TB030)."""
+def _campos_sisgea():
+    """Campos do SISGEA disponíveis para vincular (COR_VW014)."""
     sql = text(f"""
-        SELECT L.[pkLinhaContabil], L.[ID_FCO_LINHA], L.[DSC_FCO_LINHA], L.[ID_LINHA], I.[DSC_LINHA]
+        SELECT DISTINCT LTRIM(RTRIM([CAMPO_SISGEA])) AS CAMPO
+        FROM {VW_CAMPOS_SISGEA}
+        WHERE [CAMPO_SISGEA] IS NOT NULL AND LTRIM(RTRIM([CAMPO_SISGEA])) <> ''
+    """)
+    return sorted((_txt(r[0]) for r in db.session.execute(sql).all()), key=lambda c: c.lower())
+
+
+def _campo_sisgea_existe(campo):
+    sql = text(f"SELECT TOP 1 1 FROM {VW_CAMPOS_SISGEA} WHERE LTRIM(RTRIM([CAMPO_SISGEA])) = :c")
+    return db.session.execute(sql, {'c': str(campo).strip()}).first() is not None
+
+
+def _listar_linhas_sisgea():
+    """Linhas da COR_TB037 com o nome do item (COR_TB036)."""
+    sql = text(f"""
+        SELECT L.[ID_ITEM], L.[ID_LINHA], L.[DSC_FCO_LINHA], L.[CAMPO_SISGEA], I.DSC AS DSC_ITEM
         FROM {TB_LINHAS_SISGEA} L
-        LEFT JOIN {TB_ITENS} I ON I.[ID_LINHA] = L.[ID_LINHA]
+        OUTER APPLY (SELECT TOP 1 [DSC_FCO] AS DSC FROM {TB_ITENS_SISGEA}
+                     WHERE [ID_FCO] = L.[ID_ITEM]) I
     """)
     linhas = []
     for r in db.session.execute(sql).mappings().all():
+        campo = _txt(r['CAMPO_SISGEA'])
         linhas.append({
-            'pk': _txt(r['pkLinhaContabil']),
-            'id_fco_linha': _txt(r['ID_FCO_LINHA']),
-            'dsc_fco_linha': _txt(r['DSC_FCO_LINHA']),
-            'id_linha': int(r['ID_LINHA']) if r['ID_LINHA'] is not None else None,
-            'dsc_linha': _txt(r['DSC_LINHA']),
+            'item': _txt(r['ID_ITEM']), 'dsc_item': _txt(r['DSC_ITEM']),
+            'linha': _txt(r['ID_LINHA']), 'dsc': _txt(r['DSC_FCO_LINHA']),
+            'campo': campo, 'situacao': 'vinculada' if campo else 'sem',
         })
-    linhas.sort(key=lambda l: (_chave_ordem(l['id_fco_linha']), l['dsc_fco_linha'], _chave_ordem(l['pk'])))
+    linhas.sort(key=lambda l: (_chave_ordem(l['item']), _chave_ordem(l['linha']), l['campo']))
     return linhas
 
 
-def _buscar_linha_sisgea(pk):
-    sql = text(f"""
-        SELECT [pkLinhaContabil], [ID_FCO_LINHA], [DSC_FCO_LINHA], [ID_LINHA]
-        FROM {TB_LINHAS_SISGEA}
-        WHERE [pkLinhaContabil] = :pk
-    """)
-    return db.session.execute(sql, {'pk': pk}).mappings().first()
+def _ler_valores_tb037(dados, prefixo='', campo_obrigatorio=True):
+    """Lê e valida ID_ITEM, ID_LINHA, DSC_FCO_LINHA e CAMPO_SISGEA (tipo da coluna vindo do banco)."""
+    meta = _metadados_tabela('COR_TB037_FCO_LINHAS_SISGEA')
+    valores = {}
+    for coluna, rotulo, chave in COLS_TB037:
+        obrigatorio = coluna in ('ID_ITEM', 'ID_LINHA') or (coluna == 'CAMPO_SISGEA' and campo_obrigatorio)
+        ok, valor, msg = _validar_campo_tb037(dados.get(prefixo + chave), meta.get(coluna), rotulo, obrigatorio)
+        if not ok:
+            return None, msg
+        valores[coluna] = valor
+    return valores, None
+
+
+def _where_tb037(valores, prefixo='o_'):
+    """WHERE pelos 4 valores; valor vazio localiza a coluna nula ou em branco."""
+    partes = []
+    for c, _r, _k in COLS_TB037:
+        if valores.get(c) is None:
+            partes.append("([{c}] IS NULL OR LTRIM(RTRIM(CAST([{c}] AS varchar(200)))) = '')".format(c=c))
+        else:
+            partes.append('[{c}] = :{p}{c}'.format(c=c, p=prefixo))
+    return ' AND '.join(partes)
 
 
 @contas_contabeis_bp.route('/vinculacao-fco')
@@ -767,26 +801,32 @@ def _buscar_linha_sisgea(pk):
 def vinculacao_fco():
     db.session.expire_all()
     linhas = _listar_linhas_sisgea()
-    itens = _listar_itens()
     try:
-        meta, _identidade = _metadados_tb037()
+        campos = _campos_sisgea()
+    except Exception as e:
+        db.session.rollback()
+        print(f"[contas_contabeis] Erro ao ler a COR_VW014: {e}")
+        campos = []
+    try:
+        meta = _metadados_tabela('COR_TB037_FCO_LINHAS_SISGEA')
     except Exception:
         db.session.rollback()
         meta = {}
-    qtd_sem_vinculo = sum(1 for l in linhas if l['id_linha'] is None)
 
     def _limite(coluna):
         m = meta.get(coluna) or {}
         return {'numero': m.get('tipo') in TIPOS_NUMERICOS, 'tamanho': m.get('tamanho')}
 
+    qtd_sem = sum(1 for l in linhas if l['situacao'] == 'sem')
     return render_template(
         'contas_contabeis/vinculacao_fco.html',
         linhas=linhas,
-        itens=itens,
+        campos=campos,
+        itens=_param_itens_sisgea(),
         qtd_linhas=len(linhas),
-        qtd_sem_vinculo=qtd_sem_vinculo,
-        qtd_vinculadas=len(linhas) - qtd_sem_vinculo,
-        campo_id=_limite('ID_FCO_LINHA'),
+        qtd_sem_vinculo=qtd_sem,
+        qtd_vinculadas=len(linhas) - qtd_sem,
+        campo_linha=_limite('ID_LINHA'),
         campo_dsc=_limite('DSC_FCO_LINHA'),
     )
 
@@ -795,109 +835,74 @@ def vinculacao_fco():
 @login_required
 @sistema_requerido(SISTEMA)
 def vinculacao_fco_salvar():
-    """Grava o ID_LINHA (COR_TB030) na linha do SISGEA escolhida (COR_TB037)."""
+    """
+    Inclui (sem o_*) ou altera (com os valores originais o_item, o_linha, o_dsc, o_campo)
+    uma linha da COR_TB037. O CAMPO_SISGEA precisa existir na COR_VW014.
+    """
     dados = request.get_json(silent=True) or {}
-    pk = str(dados.get('pk') or '').strip()
-    ok, id_linha = _ler_id_linha(dados.get('id_linha'))
-
-    if not pk:
-        return _json_erro('Selecione a linha do SISGEA.')
-    if not ok:
-        return _json_erro('Linha do FCO inválida.')
-
+    editando = bool(dados.get('o_item') or dados.get('o_linha'))
     try:
-        linha = _buscar_linha_sisgea(pk)
-        if not linha:
-            return _json_erro('Linha do SISGEA não encontrada.', 404)
-        if id_linha is not None and not _item_existe(id_linha):
-            return _json_erro('A linha {} não existe na tabela de itens do FCO.'.format(id_linha), 404)
-
-        rotulo = '{} - {}'.format(_txt(linha['ID_FCO_LINHA']), _txt(linha['DSC_FCO_LINHA']))
-        id_anterior = int(linha['ID_LINHA']) if linha['ID_LINHA'] is not None else None
-        if id_anterior == id_linha:
-            return jsonify({'sucesso': True, 'mensagem': 'A linha {} já estava vinculada a essa linha do FCO.'.format(rotulo)})
-
-        db.session.execute(text(f"""
-            UPDATE {TB_LINHAS_SISGEA}
-            SET [ID_LINHA] = :id_linha
-            WHERE [pkLinhaContabil] = :pk
-        """), {'id_linha': id_linha, 'pk': pk})
-        db.session.commit()
-
-        registrar_log(
-            acao='editar',
-            entidade='contas_contabeis_vinculacao_fco',
-            entidade_id=pk,
-            descricao='Vinculação SISGEA X FCO da linha {} alterada de {} para {}'.format(
-                rotulo,
-                id_anterior if id_anterior is not None else 'sem vínculo',
-                id_linha if id_linha is not None else 'sem vínculo'),
-            dados_antigos={'pkLinhaContabil': pk, 'ID_LINHA': id_anterior},
-            dados_novos={'pkLinhaContabil': pk, 'ID_LINHA': id_linha},
-        )
-        return jsonify({'sucesso': True, 'mensagem': 'Vinculação da linha {} salva com sucesso.'.format(rotulo)})
-    except Exception as e:
-        db.session.rollback()
-        return _json_erro('Erro ao salvar a vinculação: {}'.format(e), 500)
-
-
-@contas_contabeis_bp.route('/vinculacao-fco/nova', methods=['POST'])
-@login_required
-@sistema_requerido(SISTEMA)
-def vinculacao_fco_nova():
-    """Cria uma nova linha na COR_TB037 (ID_FCO_LINHA, DSC_FCO_LINHA, ID_LINHA)."""
-    dados = request.get_json(silent=True) or {}
-    ok_vinc, id_linha = _ler_id_linha(dados.get('id_linha'))
-    if not ok_vinc:
-        return _json_erro('Linha do FCO inválida.')
-
-    try:
-        meta, identidade = _metadados_tb037()
-        ok, id_fco, msg = _validar_campo_tb037(dados.get('id_fco_linha'), meta.get('ID_FCO_LINHA'), 'ID da linha do SISGEA')
-        if not ok:
+        novos, msg = _ler_valores_tb037(dados, campo_obrigatorio=False)
+        if msg:
             return _json_erro(msg)
-        ok, dsc_fco, msg = _validar_campo_tb037(dados.get('dsc_fco_linha'), meta.get('DSC_FCO_LINHA'), 'descrição da linha do SISGEA')
-        if not ok:
-            return _json_erro(msg)
-        if isinstance(dsc_fco, str):
-            dsc_fco = dsc_fco.upper()
+        if isinstance(novos['DSC_FCO_LINHA'], str):
+            novos['DSC_FCO_LINHA'] = novos['DSC_FCO_LINHA'].upper()
+        if novos['CAMPO_SISGEA'] is not None and not _campo_sisgea_existe(novos['CAMPO_SISGEA']):
+            return _json_erro('O campo {} não existe na lista de campos do SISGEA (COR_VW014).'.format(
+                novos['CAMPO_SISGEA']), 422)
 
-        if id_linha is not None and not _item_existe(id_linha):
-            return _json_erro('A linha {} não existe na tabela de itens do FCO.'.format(id_linha), 404)
+        antigos = None
+        if editando:
+            antigos, msg = _ler_valores_tb037(dados, prefixo='o_', campo_obrigatorio=False)
+            if msg:
+                return _json_erro('Linha original inválida: ' + msg)
+            if antigos == novos:
+                return jsonify({'sucesso': True, 'mensagem': 'Nada foi alterado.'})
 
-        # Mesma linha (ID + descrição) já cadastrada?
-        existe = db.session.execute(text(f"""
-            SELECT TOP 1 1 FROM {TB_LINHAS_SISGEA}
-            WHERE [ID_FCO_LINHA] = :id AND LTRIM(RTRIM([DSC_FCO_LINHA])) = :dsc
-        """), {'id': id_fco, 'dsc': dsc_fco}).first()
-        if existe:
-            return _json_erro('A linha {} - {} já existe. Use a vinculação para alterar a linha do FCO.'.format(id_fco, dsc_fco), 409)
+        # Mesma combinação já cadastrada?
+        ja_existe = db.session.execute(text('SELECT TOP 1 1 FROM {} WHERE {}'.format(
+            TB_LINHAS_SISGEA, _where_tb037(novos))),
+            {'o_' + c: v for c, v in novos.items() if v is not None}).first()
+        if ja_existe:
+            return _json_erro('Essa linha já existe (item {}, linha {}, campo {}).'.format(
+                novos['ID_ITEM'], novos['ID_LINHA'], novos['CAMPO_SISGEA'] or '-'), 409)
 
-        if identidade:
-            db.session.execute(text(f"""
-                INSERT INTO {TB_LINHAS_SISGEA} ([ID_FCO_LINHA], [DSC_FCO_LINHA], [ID_LINHA])
-                VALUES (:id, :dsc, :id_linha)
-            """), {'id': id_fco, 'dsc': dsc_fco, 'id_linha': id_linha})
+        params = {'n_' + c: v for c, v in novos.items()}
+        if editando:
+            params.update({'o_' + c: v for c, v in antigos.items() if v is not None})
+            set_sql = ', '.join('[{c}] = :n_{c}'.format(c=c) for c, _r, _k in COLS_TB037)
+            res = db.session.execute(text('UPDATE {} SET {} WHERE {}'.format(
+                TB_LINHAS_SISGEA, set_sql, _where_tb037(antigos))), params)
+            if not res.rowcount:
+                db.session.rollback()
+                return _json_erro('A linha original não foi encontrada (pode ter sido alterada por outra pessoa).', 404)
+            acao, descricao = 'editar', 'Vinculação SISGEA X FCO alterada'
         else:
-            # pk sem IDENTITY: próximo número calculado na mesma instrução (com bloqueio)
-            db.session.execute(text(f"""
-                INSERT INTO {TB_LINHAS_SISGEA} ([pkLinhaContabil], [ID_FCO_LINHA], [DSC_FCO_LINHA], [ID_LINHA])
-                SELECT ISNULL(MAX([pkLinhaContabil]), 0) + 1, :id, :dsc, :id_linha
-                FROM {TB_LINHAS_SISGEA} WITH (UPDLOCK, HOLDLOCK)
-            """), {'id': id_fco, 'dsc': dsc_fco, 'id_linha': id_linha})
+            colunas = ', '.join('[{}]'.format(c) for c, _r, _k in COLS_TB037)
+            valores = ', '.join(':n_{}'.format(c) for c, _r, _k in COLS_TB037)
+            db.session.execute(text('INSERT INTO {} ({}) VALUES ({})'.format(
+                TB_LINHAS_SISGEA, colunas, valores)), params)
+            acao, descricao = 'criar', 'Nova linha SISGEA X FCO'
         db.session.commit()
 
+        def _json(d):
+            return {k: (str(v) if v is not None else None) for k, v in d.items()} if d else None
+
         registrar_log(
-            acao='criar',
+            acao=acao,
             entidade='contas_contabeis_vinculacao_fco',
-            entidade_id='{}'.format(id_fco),
-            descricao='Nova linha SISGEA X FCO cadastrada: {} - {}'.format(id_fco, dsc_fco),
-            dados_novos={'ID_FCO_LINHA': id_fco, 'DSC_FCO_LINHA': dsc_fco, 'ID_LINHA': id_linha},
+            entidade_id='{}|{}'.format(novos['ID_ITEM'], novos['ID_LINHA']),
+            descricao='{}: item {}, linha {} - {}, campo {}'.format(
+                descricao, novos['ID_ITEM'], novos['ID_LINHA'], novos['DSC_FCO_LINHA'] or '',
+                novos['CAMPO_SISGEA'] or 'sem campo'),
+            dados_antigos=_json(antigos),
+            dados_novos=_json(novos),
         )
-        return jsonify({'sucesso': True, 'mensagem': 'Linha {} - {} cadastrada com sucesso.'.format(id_fco, dsc_fco)})
+        return jsonify({'sucesso': True, 'mensagem': 'Linha {} com sucesso.'.format(
+            'alterada' if editando else 'incluída')})
     except Exception as e:
         db.session.rollback()
-        return _json_erro('Erro ao cadastrar a linha: {}'.format(e), 500)
+        return _json_erro('Erro ao salvar: {}'.format(e), 500)
 
 
 # =========================================================================
@@ -962,16 +967,24 @@ def _param_itens_sisgea(somente=None):
     return sorted(lista, key=lambda x: _chave_ordem(x['cod']))
 
 
-def _param_linhas_sisgea():
-    """COR_TB037: linhas do FCO (ID_FCO_LINHA / DSC_FCO_LINHA)."""
-    sql = text(f"""
-        SELECT [ID_FCO_LINHA], MIN([DSC_FCO_LINHA]) AS DSC
-        FROM {TB_LINHAS_SISGEA}
-        WHERE [ID_FCO_LINHA] IS NOT NULL
-        GROUP BY [ID_FCO_LINHA]
-    """)
-    lista = [{'cod': _txt(r['ID_FCO_LINHA']), 'dsc': _txt(r['DSC'])}
-             for r in db.session.execute(sql).mappings().all()]
+def _param_linhas_sisgea(item=None):
+    """
+    COR_TB037: linhas do FCO (ID_LINHA / DSC_FCO_LINHA). Com 'item', usa só as
+    linhas daquele ID_ITEM; se o item não tiver linhas, usa todas.
+    """
+    def _consultar(filtro_item):
+        filtro = 'AND [ID_ITEM] = :item' if filtro_item else ''
+        sql = text(f"""
+            SELECT [ID_LINHA], MIN([DSC_FCO_LINHA]) AS DSC
+            FROM {TB_LINHAS_SISGEA}
+            WHERE [ID_LINHA] IS NOT NULL {filtro}
+            GROUP BY [ID_LINHA]
+        """)
+        return [{'cod': _txt(r['ID_LINHA']), 'dsc': _txt(r['DSC'])}
+                for r in db.session.execute(sql, {'item': item} if filtro_item else {}).mappings().all()]
+    lista = _consultar(item is not None)
+    if not lista and item is not None:
+        lista = _consultar(False)
     return sorted(lista, key=lambda x: _chave_ordem(x['cod']))
 
 
@@ -989,7 +1002,8 @@ def _listar_vinc_fco_balancete():
         OUTER APPLY (SELECT TOP 1 [DSC_FCO] AS DSC FROM {TB_ITENS_SISGEA}
                      WHERE [ID_FCO] = V.[ID_FCO_ITEM]) I
         OUTER APPLY (SELECT TOP 1 [DSC_FCO_LINHA] AS DSC FROM {TB_LINHAS_SISGEA}
-                     WHERE [ID_FCO_LINHA] = V.[ID_FCO_LINHA]) L
+                     WHERE [ID_LINHA] = V.[ID_FCO_LINHA]
+                     ORDER BY CASE WHEN [ID_ITEM] = V.[ID_FCO_ITEM] THEN 0 ELSE 1 END) L
         WHERE V.[ID_FCO_ITEM] = :item
     """)
     lista = []
@@ -1074,7 +1088,7 @@ def _validar_parametros_tb041(v):
     checagens = [
         (TB_AGRUP_CONTABIL, 'COD_AGRUP_SISGEA', v['COD_AGRUP_SISGEA'], 'O agrupamento {} não existe na COR_TB034.'),
         (TB_ITENS_SISGEA, 'ID_FCO', v['ID_FCO_ITEM'], 'O item {} não existe na COR_TB036.'),
-        (TB_LINHAS_SISGEA, 'ID_FCO_LINHA', v['ID_FCO_LINHA'], 'A linha {} não existe na COR_TB037.'),
+        (TB_LINHAS_SISGEA, 'ID_LINHA', v['ID_FCO_LINHA'], 'A linha {} não existe na COR_TB037.'),
     ]
     for tabela, coluna, valor, msg in checagens:
         existe = db.session.execute(text(
@@ -1104,7 +1118,7 @@ def vinculacao_fco_balancete():
         vinculos=vinculos,
         agrupamentos=_param_agrupamentos(),
         itens=_param_itens_sisgea(somente=ITEM_FCO_PERMITIDO),
-        linhas=_param_linhas_sisgea(),
+        linhas=_param_linhas_sisgea(item=ITEM_FCO_PERMITIDO),
         qtd_vinculos=len(vinculos),
         qtd_agrup=len(set(v['agrup'] for v in vinculos)),
         qtd_contas=len(set(v['conta'] for v in vinculos if v['conta'])),
@@ -2303,5 +2317,328 @@ def auditoria_exportar(relatorio):
         saida,
         as_attachment=True,
         download_name='{}_{}.xlsx'.format(cfg['arquivo'], datetime.now().strftime('%Y%m%d_%H%M')),
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+
+
+# =========================================================================
+# CONCILIAÇÃO SISGEA X FCO (prévia COR_VW013 / histórico COR_TB042)
+# =========================================================================
+#
+# Funciona como a SISGEA X BALANCETE:
+#   - a prévia (COR_VW013) só aparece se a DT_REFERENCIA dela ainda não estiver
+#     no histórico (COR_TB042); se estiver, a nova prévia ainda não chegou;
+#   - "Guardar FCO" copia a view inteira para a COR_TB042 (INSERT ... SELECT),
+#     exatamente com os mesmos valores;
+#   - tabela por item/linha contábil somando os agrupamentos filtrados, e Excel.
+
+CF_COLUNAS = ['DT_REFERENCIA', 'ID_ITEM_CONTABIL', 'ID_LINHA_CONTABIL', 'DSC_LINHA_CONTABIL',
+              'AGRUPAMENTO', 'VR_FCO', 'VR_OPERACIONAL_SISGEA', 'DIF']
+CF_SELECT = ', '.join('[{}]'.format(c) for c in CF_COLUNAS)
+
+
+def _cf_normalizar(r):
+    return {
+        'dt': _para_date(r['DT_REFERENCIA']),
+        'item': _txt(r['ID_ITEM_CONTABIL']),
+        'linha': _txt(r['ID_LINHA_CONTABIL']),
+        'dsc': _txt(r['DSC_LINHA_CONTABIL']),
+        'agrup': _txt(r['AGRUPAMENTO']),
+        'vr_fco': _dec(r['VR_FCO']),
+        'vr_sisgea': _dec(r['VR_OPERACIONAL_SISGEA']),
+        'dif': _dec(r['DIF']),
+    }
+
+
+def _cf_ler_previa():
+    """Lê a COR_VW013 uma única vez por requisição (cache em flask.g)."""
+    if getattr(g, '_cf_previa', None) is not None:
+        return g._cf_previa
+    sql = text('SELECT {} FROM {}'.format(CF_SELECT, VW_CONC_FCO_SISGEA))
+    g._cf_previa = [_cf_normalizar(r) for r in db.session.execute(sql).mappings().all()]
+    return g._cf_previa
+
+
+def _cf_ler_historico(dt_ref):
+    if not dt_ref:
+        return []
+    sql = text('SELECT {} FROM {} WHERE [DT_REFERENCIA] = :dt'.format(CF_SELECT, TB_CONC_FCO_SISGEA))
+    return [_cf_normalizar(r) for r in db.session.execute(sql, {'dt': dt_ref}).mappings().all()]
+
+
+def _cf_datas_historico():
+    sql = text('SELECT DISTINCT [DT_REFERENCIA] FROM {} ORDER BY [DT_REFERENCIA] DESC'.format(TB_CONC_FCO_SISGEA))
+    datas = []
+    for r in db.session.execute(sql).all():
+        d = _para_date(r[0])
+        if d:
+            datas.append(d)
+    return datas
+
+
+def _cf_data_guardada(dt_ref):
+    if not dt_ref:
+        return False
+    sql = text('SELECT TOP 1 1 FROM {} WHERE [DT_REFERENCIA] = :dt'.format(TB_CONC_FCO_SISGEA))
+    return db.session.execute(sql, {'dt': dt_ref}).first() is not None
+
+
+def _cf_status():
+    """Situação da prévia SISGEA X FCO: datas, quantidade de linhas e se já foi guardada."""
+    registros = _cf_ler_previa()
+    datas = sorted(set(r['dt'] for r in registros if r['dt']))
+    dt_max = datas[-1] if datas else None
+    try:
+        ja_gravado = any(_cf_data_guardada(d) for d in datas)
+        erro_hist = None
+    except Exception as e:     # COR_TB042 ainda não criada, por exemplo
+        db.session.rollback()
+        ja_gravado = False
+        erro_hist = str(e)
+    return {
+        'qtd_total': len(registros),
+        'dt_min': datas[0] if datas else None,
+        'dt_max': dt_max,
+        'qtd_sem_data': sum(1 for r in registros if r['dt'] is None),
+        'ja_gravado': ja_gravado,
+        'liberado': bool(registros) and not ja_gravado,
+        'erro_historico': erro_hist,
+    }
+
+
+def _cf_ler_filtros():
+    fonte = request.args.get('fonte', FONTE_PREVIA)
+    if fonte not in (FONTE_PREVIA, FONTE_HISTORICO):
+        fonte = FONTE_PREVIA
+    try:
+        datas = _cf_datas_historico()
+    except Exception:
+        db.session.rollback()
+        datas = []
+    dt_ref = None
+    if fonte == FONTE_HISTORICO:
+        dt_ref = _para_date(request.args.get('dt')) if request.args.get('dt') else None
+        if dt_ref not in datas:
+            dt_ref = datas[0] if datas else None
+
+    def _lista(nome):
+        valores = []
+        for v in request.args.getlist(nome):
+            v = (v or '').strip()
+            if v and v not in valores:
+                valores.append(v)
+        return valores
+    return fonte, datas, dt_ref, _lista('item'), _lista('agrup')
+
+
+def _cf_linhas(fonte, dt_ref, previa_indisponivel):
+    if fonte == FONTE_HISTORICO:
+        return _cf_ler_historico(dt_ref)
+    if previa_indisponivel:
+        return []
+    return _cf_ler_previa()
+
+
+def _cf_montar(linhas, itens=None, agrups=None):
+    """Uma linha por item + linha contábil, somando os agrupamentos (já filtrados)."""
+    filtradas = [l for l in linhas
+                 if (not itens or l['item'] in itens) and (not agrups or l['agrup'] in agrups)]
+    zero = Decimal('0')
+    por_chave = {}
+    for l in filtradas:
+        chave = (l['item'], l['linha'])
+        if chave not in por_chave:
+            por_chave[chave] = {'item': l['item'], 'linha': l['linha'], 'dsc': l['dsc'],
+                                'vr_fco': zero, 'vr_sisgea': zero, 'dif': zero}
+        d = por_chave[chave]
+        if not d['dsc'] and l['dsc']:
+            d['dsc'] = l['dsc']
+        d['vr_fco'] += l['vr_fco'] or zero
+        d['vr_sisgea'] += l['vr_sisgea'] or zero
+        d['dif'] += l['dif'] or zero
+    lista = sorted(por_chave.values(), key=lambda x: (_chave_ordem(x['item']), _chave_ordem(x['linha'])))
+    totais = {k: sum((x[k] for x in lista), zero) for k in ('vr_fco', 'vr_sisgea', 'dif')}
+    return {'linhas': lista, 'totais': totais, 'filtradas': filtradas,
+            'agrups_na_tabela': sorted(set(l['agrup'] for l in filtradas), key=_chave_ordem)}
+
+
+@contas_contabeis_bp.route('/conciliacao-fco')
+@login_required
+@sistema_requerido(SISTEMA)
+def conciliacao_fco():
+    db.session.expire_all()
+    fonte, datas, dt_ref, itens_sel, agrups_sel = _cf_ler_filtros()
+    erro = None
+    try:
+        status = _cf_status()
+    except Exception as e:
+        db.session.rollback()
+        status = {'qtd_total': 0, 'dt_min': None, 'dt_max': None, 'qtd_sem_data': 0,
+                  'ja_gravado': False, 'liberado': False, 'erro_historico': None}
+        erro = 'Erro ao consultar a view {}: {}'.format(VW_CONC_FCO_SISGEA, e)
+    previa_indisponivel = bool(status['ja_gravado'])
+
+    try:
+        linhas_fonte = _cf_linhas(fonte, dt_ref, previa_indisponivel)
+    except Exception as e:
+        db.session.rollback()
+        linhas_fonte = []
+        erro = 'Erro ao consultar os dados: {}'.format(e)
+
+    # Opções dos filtros (valores que existem na origem escolhida)
+    opcoes_itens = sorted(set(l['item'] for l in linhas_fonte), key=_chave_ordem)
+    opcoes_agrups = sorted(set(l['agrup'] for l in linhas_fonte), key=_chave_ordem)
+    itens_sel = [i for i in itens_sel if i in opcoes_itens]
+    agrups_sel = [a for a in agrups_sel if a in opcoes_agrups]
+    tabela = _cf_montar(linhas_fonte, itens_sel, agrups_sel)
+
+    if fonte == FONTE_HISTORICO:
+        dt_tabela = dt_ref
+    else:
+        datas_v = sorted(set(l['dt'] for l in linhas_fonte if l['dt']))
+        dt_tabela = datas_v[-1] if datas_v else status['dt_max']
+
+    return render_template(
+        'contas_contabeis/conciliacao_fco.html',
+        status=status, erro=erro, fonte=fonte, datas_historico=datas, dt_ref=dt_ref,
+        dt_tabela=dt_tabela, previa_indisponivel=previa_indisponivel,
+        opcoes_itens=opcoes_itens, opcoes_agrups=opcoes_agrups,
+        itens_sel=itens_sel, agrups_sel=agrups_sel, tabela=tabela, fmt=_fmt_br,
+        FONTE_PREVIA=FONTE_PREVIA, FONTE_HISTORICO=FONTE_HISTORICO,
+    )
+
+
+@contas_contabeis_bp.route('/conciliacao-fco/guardar', methods=['POST'])
+@login_required
+@sistema_requerido(SISTEMA)
+def conciliacao_fco_guardar():
+    """
+    Guardar FCO: copia a COR_VW013 para a COR_TB042 (mesmas colunas e valores).
+    Só grava se a data de referência da view ainda não estiver no histórico.
+    """
+    try:
+        registros = _cf_ler_previa()
+        if not registros:
+            return _json_erro('A view da conciliação SISGEA X FCO não retornou nenhuma linha.')
+        sem_data = sum(1 for r in registros if r['dt'] is None)
+        if sem_data:
+            return _json_erro('Existem {} linha(s) sem DT_REFERENCIA na view. Nada foi guardado.'.format(sem_data), 422)
+
+        datas = sorted(set(r['dt'] for r in registros))
+        datas_txt = [d.strftime('%d/%m/%Y') for d in datas]
+        ja = [d for d in datas if _cf_data_guardada(d)]
+        if ja:
+            return _json_erro('O FCO de {} já está no histórico. Aguarde a nova prévia.'.format(
+                ', '.join(d.strftime('%d/%m/%Y') for d in ja)), 409)
+
+        # Cópia direta da view para a tabela (mantém os tipos e valores da view)
+        res = db.session.execute(text('INSERT INTO {} ({}) SELECT {} FROM {}'.format(
+            TB_CONC_FCO_SISGEA, CF_SELECT, CF_SELECT, VW_CONC_FCO_SISGEA)))
+        qtd = res.rowcount if res.rowcount and res.rowcount > 0 else len(registros)
+        db.session.commit()
+
+        registrar_log(
+            acao='criar',
+            entidade='contas_contabeis_conciliacao_fco',
+            entidade_id=','.join(d.isoformat() for d in datas),
+            descricao='Conciliação SISGEA X FCO guardada ({}): {} linha(s)'.format(', '.join(datas_txt), qtd),
+            dados_novos={'datas': datas_txt, 'qtd_linhas': qtd},
+        )
+        return jsonify({'sucesso': True,
+                        'mensagem': 'FCO de {} guardado: {} linha(s) gravada(s).'.format(', '.join(datas_txt), qtd),
+                        'dt_referencia': datas[-1].isoformat()})
+    except Exception as e:
+        db.session.rollback()
+        return _json_erro('Erro ao guardar o FCO: {}'.format(e), 500)
+
+
+@contas_contabeis_bp.route('/conciliacao-fco/exportar')
+@login_required
+@sistema_requerido(SISTEMA)
+def conciliacao_fco_exportar():
+    """Excel com a tabela da tela (aba Conciliação) e as linhas por agrupamento (aba Dados)."""
+    fonte, _datas, dt_ref, itens_sel, agrups_sel = _cf_ler_filtros()
+    status = _cf_status()
+    linhas_fonte = _cf_linhas(fonte, dt_ref, bool(status['ja_gravado']))
+    tabela = _cf_montar(linhas_fonte, itens_sel, agrups_sel)
+    if fonte == FONTE_HISTORICO:
+        dt_tabela, titulo_fonte = dt_ref, 'Histórico'
+    else:
+        datas_v = sorted(set(l['dt'] for l in linhas_fonte if l['dt']))
+        dt_tabela, titulo_fonte = (datas_v[-1] if datas_v else None), 'Prévia atual'
+
+    azul = PatternFill('solid', fgColor='224ABE')
+    cinza = PatternFill('solid', fgColor='F2F2F2')
+    branco_negrito = Font(bold=True, color='FFFFFF')
+    negrito = Font(bold=True)
+    centro = Alignment(horizontal='center', vertical='center')
+    formato = '#,##0.00;[Red]-#,##0.00'
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Conciliação'
+    ws.cell(row=1, column=1, value='Conciliação SISGEA X FCO - {}{}'.format(
+        titulo_fonte, ' - ' + dt_tabela.strftime('%d/%m/%Y') if dt_tabela else '')).font = Font(bold=True, size=13)
+    ws.cell(row=2, column=1, value='Itens: {} | Agrupamentos: {}'.format(
+        ', '.join(itens_sel) or 'Todos', ', '.join(agrups_sel) or 'Todos')).font = Font(italic=True, color='666666')
+    cab = ['Item contábil', 'Linha contábil', 'Descrição', 'VR FCO', 'VR Operacional SISGEA', 'Diferença']
+    for c, nome in enumerate(cab, start=1):
+        cel = ws.cell(row=4, column=c, value=nome)
+        cel.fill, cel.font, cel.alignment = azul, branco_negrito, centro
+    n = 5
+    for l in tabela['linhas']:
+        valores = [_num_excel(l['item']), _num_excel(l['linha']), l['dsc'],
+                   float(l['vr_fco']), float(l['vr_sisgea']), float(l['dif'])]
+        for c, v in enumerate(valores, start=1):
+            cel = ws.cell(row=n, column=c, value=v)
+            if c >= 4:
+                cel.number_format = formato
+        n += 1
+    ws.cell(row=n, column=1, value='TOTAL')
+    t = tabela['totais']
+    for c, v in enumerate([float(t['vr_fco']), float(t['vr_sisgea']), float(t['dif'])], start=4):
+        ws.cell(row=n, column=c, value=v).number_format = formato
+    for c in range(1, len(cab) + 1):
+        ws.cell(row=n, column=c).fill = cinza
+        ws.cell(row=n, column=c).font = negrito
+    for col, larg in zip('ABCDEF', (14, 14, 48, 20, 24, 18)):
+        ws.column_dimensions[col].width = larg
+    ws.freeze_panes = 'A5'
+
+    wd = wb.create_sheet('Dados')
+    for c, nome in enumerate(CF_COLUNAS, start=1):
+        cel = wd.cell(row=1, column=c, value=nome)
+        cel.fill, cel.font, cel.alignment = azul, branco_negrito, centro
+    for i, l in enumerate(tabela['filtradas'], start=2):
+        valores = [l['dt'], _num_excel(l['item']), _num_excel(l['linha']), l['dsc'], _num_excel(l['agrup']),
+                   float(l['vr_fco']) if l['vr_fco'] is not None else None,
+                   float(l['vr_sisgea']) if l['vr_sisgea'] is not None else None,
+                   float(l['dif']) if l['dif'] is not None else None]
+        for c, v in enumerate(valores, start=1):
+            cel = wd.cell(row=i, column=c, value=v)
+            if c == 1 and v:
+                cel.number_format = 'DD/MM/YYYY'
+            if c >= 6:
+                cel.number_format = formato
+    if tabela['filtradas']:
+        wd.auto_filter.ref = 'A1:H{}'.format(len(tabela['filtradas']) + 1)
+    wd.freeze_panes = 'A2'
+    for c, larg in enumerate((13, 16, 16, 44, 16, 18, 22, 16), start=1):
+        wd.column_dimensions[get_column_letter(c)].width = larg
+
+    saida = BytesIO()
+    wb.save(saida)
+    saida.seek(0)
+    registrar_log(
+        acao='exportar', entidade='contas_contabeis_conciliacao_fco',
+        entidade_id=dt_tabela.isoformat() if dt_tabela else '',
+        descricao='Exportação conciliação SISGEA X FCO ({})'.format(titulo_fonte),
+    )
+    return send_file(
+        saida, as_attachment=True,
+        download_name='Conciliacao_SISGEA_x_FCO_{}_{}.xlsx'.format(
+            'Historico' if fonte == FONTE_HISTORICO else 'Previa',
+            dt_tabela.strftime('%Y%m%d') if dt_tabela else 'sem_data'),
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )

@@ -1,0 +1,339 @@
+{% extends "base.html" %}
+
+{% block title %}Conciliação SISGEA X FCO - FCO{% endblock %}
+
+{% block content %}
+{# Estilos inline: forma confiável de sobrepor o CSS global do portal #}
+{% set cab_secao = "background: linear-gradient(135deg, #4e73df, #224abe); color: #fff; border-radius: 12px 12px 0 0; padding: 0.85rem 1.25rem;" %}
+{% set th_col = "background: #4e73df; color: #fff; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; text-align: center; vertical-align: middle; border: 1px solid #3a5fcd; white-space: nowrap;" %}
+{% set num = "text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;" %}
+{% set rotulo = "font-size: 0.75rem; font-weight: 600; color: #858796; text-transform: uppercase;" %}
+
+{% macro valor(v) -%}
+    {%- if v is none -%}<span class="text-muted">-</span>
+    {%- elif v < 0 -%}<span style="color: #e74a3b;">{{ fmt(v) }}</span>
+    {%- else -%}{{ fmt(v) }}{%- endif -%}
+{%- endmacro %}
+
+{% macro filtro_multi(nome, titulo, opcoes, selecionados) -%}
+<label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">{{ titulo }}</label>
+<div class="dropdown">
+    <button class="form-select form-select-sm text-start js-ignore-loading" type="button"
+            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+            style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+        {% if selecionados %}{{ selecionados | join(', ') if selecionados|length <= 3 else (selecionados|length ~ ' selecionados') }}{% else %}Todos{% endif %}
+    </button>
+    <div class="dropdown-menu p-2 shadow" style="min-width: 220px;">
+        <div class="cc-scroll" style="max-height: 260px; overflow-y: auto;">
+            {% for o in opcoes %}
+            <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" name="{{ nome }}" value="{{ o }}"
+                       id="{{ nome }}_{{ loop.index }}" {% if o in selecionados %}checked{% endif %}>
+                <label class="form-check-label" for="{{ nome }}_{{ loop.index }}">{{ o }}</label>
+            </div>
+            {% else %}
+            <div class="text-muted small px-1">Sem valores nesta origem.</div>
+            {% endfor %}
+        </div>
+        {% if opcoes %}
+        <hr class="my-2">
+        <div class="d-flex gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill js-ignore-loading js-limpar-opcoes">Todos</button>
+            <button type="submit" class="btn btn-primary btn-sm flex-fill">Aplicar</button>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{%- endmacro %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <a href="{{ url_for('contas_contabeis.conciliacoes') }}" class="btn-back">
+        <i class="fas fa-arrow-left"></i> Voltar
+    </a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{{ url_for('contas_contabeis.balancete') }}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-balance-scale me-1"></i> SISGEA X BALANCETE
+        </a>
+        <a href="{{ url_for('contas_contabeis.vinculacao_fco') }}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-project-diagram me-1"></i> Vinculação SISGEA X FCO
+        </a>
+    </div>
+</div>
+
+<div class="editais-container fade-in">
+
+    <div class="mb-4">
+        <h1 class="fw-bold header-with-back mb-1">
+            <i class="fas fa-project-diagram me-2"></i>SISGEA X FCO
+        </h1>
+        <p class="text-muted mb-0">Guardar FCO e conciliação VR FCO x VR operacional do SISGEA</p>
+    </div>
+
+    <div id="ccMensagem" style="display:none;"></div>
+    {% if erro %}<div class="alert alert-danger">{{ erro }}</div>{% endif %}
+    {% if status.erro_historico %}
+    <div class="alert alert-warning" style="font-size: 0.88rem;">
+        Não foi possível ler o histórico (COR_TB042). Confira se a tabela já foi criada no banco.
+        <div class="text-muted small mt-1">{{ status.erro_historico }}</div>
+    </div>
+    {% endif %}
+
+    <!-- ============================================================ -->
+    <!-- GUARDAR FCO                                                  -->
+    <!-- ============================================================ -->
+    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2" style="{{ cab_secao }}">
+            <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
+                <i class="fas fa-file-export me-2"></i>FCO em prévia
+            </h5>
+            <button type="button" class="btn btn-warning btn-sm js-ignore-loading" id="btnGuardarFco"
+                    {% if not status.qtd_total or previa_indisponivel or status.erro_historico %}disabled{% endif %}>
+                <i class="fas fa-save me-1"></i> Guardar FCO
+            </button>
+        </div>
+        <div class="card-body" style="padding: 1.25rem;">
+            {% if status.qtd_total %}
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div style="{{ rotulo }}">Data de referência</div>
+                    <div style="font-size: 1.15rem; font-weight: 700; color: #5a5c69;">
+                        {% if status.dt_max %}
+                            {% if status.dt_min and status.dt_min != status.dt_max %}
+                                {{ status.dt_min.strftime('%d/%m/%Y') }} a {{ status.dt_max.strftime('%d/%m/%Y') }}
+                            {% else %}{{ status.dt_max.strftime('%d/%m/%Y') }}{% endif %}
+                        {% else %}-{% endif %}
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div style="{{ rotulo }}">Linhas na view</div>
+                    <div style="font-size: 1.15rem; font-weight: 700; color: #5a5c69;">{{ status.qtd_total | mil }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div style="{{ rotulo }}">Situação</div>
+                    <div class="mt-1">
+                        {% if status.ja_gravado %}
+                            <span class="badge bg-secondary">Aguardando nova prévia</span>
+                        {% else %}
+                            <span class="badge bg-info text-dark">Liberado para guardar</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% if previa_indisponivel %}
+            <div class="alert alert-info mt-3 mb-0" style="font-size: 0.88rem;">
+                <i class="fas fa-hourglass-half me-1"></i>
+                <strong>A nova prévia ainda não está disponível.</strong>
+                A view continua com a data de referência {{ status.dt_max.strftime('%d/%m/%Y') if status.dt_max else '-' }},
+                que já foi guardada no histórico. Assim que chegar a prévia com uma nova data de referência, ela aparece aqui.
+            </div>
+            {% else %}
+            <div class="text-muted mt-3" style="font-size: 0.8rem;">
+                O botão <strong>Guardar FCO</strong> copia a prévia (COR_VW013) para o histórico (COR_TB042).
+            </div>
+            {% endif %}
+            {% else %}
+            <div class="text-muted">A view da conciliação SISGEA X FCO não retornou nenhuma linha.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- CONCILIAÇÃO                                                  -->
+    <!-- ============================================================ -->
+    <div class="card border-0 shadow-sm mb-4 cc-card-filtros" style="border-radius: 12px; overflow: visible;">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2" style="{{ cab_secao }}">
+            <div>
+                <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
+                    <i class="fas fa-table me-2"></i>Conciliação SISGEA X FCO
+                </h5>
+                <div style="font-size: 0.8rem; opacity: 0.9;">
+                    {{ 'Prévia atual' if fonte == FONTE_PREVIA else 'Histórico' }}
+                    {% if dt_tabela %} · referência {{ dt_tabela.strftime('%d/%m/%Y') }}{% endif %}
+                    · {% if itens_sel %}itens: {{ itens_sel | join(', ') }}{% else %}todos os itens{% endif %}
+                    · {% if agrups_sel %}agrupamentos: {{ agrups_sel | join(', ') }}{% else %}todos os agrupamentos{% endif %}
+                </div>
+            </div>
+            {% if tabela.linhas %}
+            {# download: o auto-loading.js não abre o overlay #}
+            <a class="btn btn-light btn-sm js-ignore-loading" download
+               href="{{ url_for('contas_contabeis.conciliacao_fco_exportar', fonte=fonte, dt=dt_ref.isoformat() if dt_ref else '', item=itens_sel, agrup=agrups_sel) }}">
+                <i class="fas fa-file-excel me-1" style="color: #1d6f42;"></i> Exportar Excel
+            </a>
+            {% endif %}
+        </div>
+        <div class="card-body" style="padding: 1.25rem;">
+            <form method="get" action="{{ url_for('contas_contabeis.conciliacao_fco') }}" id="formFiltros" class="row g-3 align-items-end mb-3">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">Origem</label>
+                    <select name="fonte" class="form-select form-select-sm js-filtro" id="selFonte">
+                        <option value="{{ FONTE_PREVIA }}" {% if fonte == FONTE_PREVIA %}selected{% endif %}>
+                            Prévia atual (view){% if previa_indisponivel %} - aguardando{% endif %}
+                        </option>
+                        <option value="{{ FONTE_HISTORICO }}" {% if fonte == FONTE_HISTORICO %}selected{% endif %}
+                                {% if not datas_historico %}disabled{% endif %}>
+                            Histórico (FCO guardados){% if not datas_historico %} - vazio{% endif %}
+                        </option>
+                    </select>
+                </div>
+                {% if fonte == FONTE_HISTORICO %}
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">Data de referência</label>
+                    <select name="dt" class="form-select form-select-sm js-filtro">
+                        {% for d in datas_historico %}
+                        <option value="{{ d.isoformat() }}" {% if d == dt_ref %}selected{% endif %}>{{ d.strftime('%d/%m/%Y') }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="col-md-3">{{ filtro_multi('item', 'Item contábil', opcoes_itens, itens_sel) }}</div>
+                <div class="col-md-3">{{ filtro_multi('agrup', 'Agrupamento', opcoes_agrups, agrups_sel) }}</div>
+                <div class="col-md-1 d-grid">
+                    <a href="{{ url_for('contas_contabeis.conciliacao_fco', fonte=fonte) }}" class="btn btn-outline-secondary btn-sm" title="Limpar filtros">
+                        <i class="fas fa-eraser"></i>
+                    </a>
+                </div>
+            </form>
+
+            {% if tabela.linhas %}
+            <div class="cc-scroll" style="max-height: 640px; overflow: auto; width: 100%; border: 1px solid #e3e6f0; border-radius: 8px;">
+                <table class="table table-sm table-hover mb-0" id="tabConc"
+                       style="font-size: 0.82rem; border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%;">
+                    <thead style="position: sticky; top: 0; z-index: 2;">
+                        <tr>
+                            <th style="{{ th_col }} min-width: 80px;" data-ordenar="0">Item</th>
+                            <th style="{{ th_col }} min-width: 70px;" data-ordenar="1">Linha</th>
+                            <th style="{{ th_col }} min-width: 300px; text-align: left;" data-ordenar="2">Descrição</th>
+                            <th style="{{ th_col }} min-width: 160px;" data-ordenar="3">VR FCO</th>
+                            <th style="{{ th_col }} min-width: 180px;" data-ordenar="4">VR Operacional SISGEA</th>
+                            <th style="{{ th_col }} min-width: 160px; background: #224abe;" data-ordenar="5">Diferença</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for l in tabela.linhas %}
+                        <tr data-busca="{{ (l.item ~ ' ' ~ l.linha ~ ' ' ~ l.dsc) | lower }}">
+                            <td style="text-align: center; color: #858796;">{{ l.item }}</td>
+                            <td style="text-align: center; color: #858796;">{{ l.linha }}</td>
+                            <td style="font-weight: 600; color: #5a5c69; white-space: nowrap;">{{ l.dsc }}</td>
+                            <td style="{{ num }}" data-filtro="{{ fmt(l.vr_fco) }}">{{ valor(l.vr_fco) }}</td>
+                            <td style="{{ num }}" data-filtro="{{ fmt(l.vr_sisgea) }}">{{ valor(l.vr_sisgea) }}</td>
+                            <td style="{{ num }} background: #f3f5fc; font-weight: 700;" data-filtro="{{ fmt(l.dif) }}">{{ valor(l.dif) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot style="position: sticky; bottom: 0; z-index: 1;">
+                        <tr style="font-weight: 700;">
+                            <td colspan="3" style="background: #eaecf4; border-top: 2px solid #4e73df;">TOTAL</td>
+                            <td style="{{ num }} background: #eaecf4; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.vr_fco) }}</td>
+                            <td style="{{ num }} background: #eaecf4; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.vr_sisgea) }}</td>
+                            <td style="{{ num }} background: #dde2f3; border-top: 2px solid #4e73df;">{{ valor(tabela.totais.dif) }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="text-muted mt-2" style="font-size: 0.78rem;">
+                Valores somados dos agrupamentos: <strong>{{ tabela.agrups_na_tabela | join(', ') if tabela.agrups_na_tabela else '-' }}</strong>.
+                A diferença é a coluna DIF que vem da view.
+            </div>
+            {% else %}
+            <div class="text-center text-muted py-4">
+                {% if fonte == FONTE_PREVIA and previa_indisponivel %}
+                <i class="fas fa-hourglass-half fa-2x mb-2 d-block"></i>
+                <strong>A prévia atual ainda não chegou.</strong><br>
+                A data de referência da view ({{ status.dt_max.strftime('%d/%m/%Y') if status.dt_max else '-' }}) é a mesma de um FCO já guardado.
+                {% if datas_historico %}
+                <div class="mt-2">
+                    <a href="{{ url_for('contas_contabeis.conciliacao_fco', fonte=FONTE_HISTORICO) }}" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-history me-1"></i> Ver o histórico
+                    </a>
+                </div>
+                {% endif %}
+                {% elif fonte == FONTE_HISTORICO and not datas_historico %}
+                <i class="fas fa-inbox fa-2x mb-2 d-block"></i>Nenhum FCO foi guardado ainda.
+                {% else %}
+                <i class="fas fa-inbox fa-2x mb-2 d-block"></i>Nenhum dado encontrado para os filtros escolhidos.
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+    /* O style.css global deixa todo .card com overflow: hidden e sobe o card no hover */
+    .cc-card-filtros { overflow: visible !important; position: relative; z-index: 20; }
+    .cc-card-filtros:hover { transform: none !important; }
+    .cc-card-filtros .dropdown-menu { z-index: 1060; }
+    .cc-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .cc-scroll::-webkit-scrollbar-thumb { background: #b7c3e8; border-radius: 6px; }
+    .cc-scroll::-webkit-scrollbar-track { background: #f1f3f9; }
+</style>
+{{ super() }}
+<script src="{{ url_for('static', filename='js/filtro-tabela.js') }}"></script>
+<script>
+(function () {
+    const URL_GUARDAR = "{{ url_for('contas_contabeis.conciliacao_fco_guardar') }}";
+    const URL_HISTORICO = "{{ url_for('contas_contabeis.conciliacao_fco', fonte=FONTE_HISTORICO) }}";
+    const HEADERS = {'Content-Type': 'application/json', 'X-Silent-Request': 'true'};
+
+    function mostrarMensagem(tipo, texto) {
+        const el = document.getElementById('ccMensagem');
+        el.className = 'alert alert-' + tipo + ' mb-3';
+        el.textContent = texto;
+        el.style.display = 'block';
+        window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+
+    // Filtros: trocar origem/data recarrega (ao trocar a origem os outros filtros são limpos)
+    const form = document.getElementById('formFiltros');
+    document.querySelectorAll('.js-filtro').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            if (sel.id === 'selFonte') {
+                form.querySelectorAll('select, input[type="checkbox"]').forEach(function (c) {
+                    if (c.id !== 'selFonte') { c.disabled = true; }
+                });
+            }
+            form.submit();
+        });
+    });
+    document.querySelectorAll('.js-limpar-opcoes').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            btn.closest('.dropdown-menu').querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+            form.submit();
+        });
+    });
+
+    // Classificação por coluna (setinhas nos títulos)
+    if (document.getElementById('tabConc')) {
+        CCFiltroTabela.iniciar({tabela: 'tabConc'});
+    }
+
+    // Guardar FCO
+    const btn = document.getElementById('btnGuardarFco');
+    btn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!window.confirm('Guardar a prévia atual no histórico (COR_TB042)?')) { return; }
+        btn.disabled = true;
+        fetch(URL_GUARDAR, {method: 'POST', headers: HEADERS, body: '{}'})
+            .then(function (r) { return r.json().catch(function () { return {sucesso: false, mensagem: 'Resposta inválida do servidor.'}; }); })
+            .then(function (d) {
+                if (d.sucesso) {
+                    mostrarMensagem('success', d.mensagem);
+                    setTimeout(function () {
+                        window.location.href = URL_HISTORICO + '&dt=' + encodeURIComponent(d.dt_referencia || '');
+                    }, 900);
+                } else {
+                    mostrarMensagem('danger', d.mensagem);
+                    btn.disabled = false;
+                }
+            })
+            .catch(function () {
+                mostrarMensagem('danger', 'Erro de comunicação com o servidor.');
+                btn.disabled = false;
+            });
+    });
+})();
+</script>
+{% endblock %}

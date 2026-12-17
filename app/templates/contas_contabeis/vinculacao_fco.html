@@ -6,6 +6,7 @@
 {# Estilos inline: forma confiável de sobrepor o CSS global do portal #}
 {% set cab_secao = "background: linear-gradient(135deg, #4e73df, #224abe); color: #fff; border-radius: 12px 12px 0 0; padding: 0.85rem 1.25rem;" %}
 {% set th_tab = "background: #f8f9fc; color: #5a5c69; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; border-bottom: 2px solid #e3e6f0; vertical-align: middle;" %}
+{% set th_f = "background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;" %}
 
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
@@ -14,14 +15,14 @@
     <a href="{{ url_for('contas_contabeis.vinculacoes') }}" class="btn-back">
         <i class="fas fa-arrow-left"></i> Voltar
     </a>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <a href="{{ url_for('contas_contabeis.vinculacao') }}" class="btn btn-outline-primary btn-sm">
             <i class="fas fa-balance-scale me-1"></i> Vinculação SISGEA X BALANCETE
         </a>
         <a href="{{ url_for('contas_contabeis.vinculacao_fco_balancete') }}" class="btn btn-outline-primary btn-sm">
             <i class="fas fa-sitemap me-1"></i> Vinculação FCO X BALANCETE
         </a>
-        <button type="button" class="btn btn-success btn-sm js-ignore-loading" id="btnNovaConta">
+        <button type="button" class="btn btn-success btn-sm js-ignore-loading" id="btnNovaLinha">
             <i class="fas fa-plus me-1"></i> Nova linha
         </button>
     </div>
@@ -33,7 +34,7 @@
         <h1 class="fw-bold header-with-back mb-1">
             <i class="fas fa-project-diagram me-2"></i>Vinculação SISGEA X FCO
         </h1>
-        <p class="text-muted mb-0">Vincule cada linha contábil do SISGEA a uma linha do FCO</p>
+        <p class="text-muted mb-0">Vincule cada linha do FCO a um campo do SISGEA</p>
     </div>
 
     <div id="ccMensagem" style="display:none;"></div>
@@ -51,7 +52,7 @@
         <div class="col-md-4">
             <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border-left: 4px solid #1cc88a !important;">
                 <div class="card-body py-3">
-                    <div style="font-size: 0.75rem; font-weight: 600; color: #1cc88a; text-transform: uppercase;">Vinculadas</div>
+                    <div style="font-size: 0.75rem; font-weight: 600; color: #1cc88a; text-transform: uppercase;">Vinculadas (com campo)</div>
                     <div style="font-size: 1.5rem; font-weight: 700; color: #5a5c69;">{{ qtd_vinculadas | mil }}</div>
                 </div>
             </div>
@@ -59,7 +60,7 @@
         <div class="col-md-4">
             <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border-left: 4px solid #f6c23e !important;">
                 <div class="card-body py-3">
-                    <div style="font-size: 0.75rem; font-weight: 600; color: #c99a06; text-transform: uppercase;">Sem vínculo</div>
+                    <div style="font-size: 0.75rem; font-weight: 600; color: #c99a06; text-transform: uppercase;">Sem vínculo (sem campo)</div>
                     <div style="font-size: 1.5rem; font-weight: 700; color: #5a5c69;">{{ qtd_sem_vinculo | mil }}</div>
                 </div>
             </div>
@@ -69,40 +70,34 @@
     <!-- ============================================================ -->
     <!-- VINCULAR                                                     -->
     <!-- ============================================================ -->
-    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;" id="cardVincular">
+    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px; overflow: visible;" id="cardVincular">
         <div style="{{ cab_secao }}">
             <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
-                <i class="fas fa-link me-2"></i>Vincular linha do SISGEA a uma linha do FCO
+                <i class="fas fa-link me-2"></i>Vincular linha do FCO a um campo do SISGEA
             </h5>
         </div>
         <div class="card-body" style="padding: 1.25rem;">
             {% if linhas %}
             <div class="row g-3 align-items-end">
-                <div class="col-lg-5">
-                    <label for="selConta" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
-                        Linha do SISGEA
-                    </label>
-                    {# O value é o pkLinhaContabil (não aparece na tela, só identifica a linha) #}
-                    <select id="selConta" class="form-select" style="width: 100%;">
+                <div class="col-lg-6">
+                    <label for="selLinhaFco" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">Linha do FCO</label>
+                    {# value = posição da linha na lista (os valores originais vão no JSON abaixo) #}
+                    <select id="selLinhaFco" class="form-select" style="width: 100%;">
                         <option value="">Digite para pesquisar a linha...</option>
                         {% for l in linhas %}
-                        <option value="{{ l.pk }}"
-                                data-id-linha="{{ l.id_linha if l.id_linha is not none else '' }}">
-                            {{ l.id_fco_linha }} - {{ l.dsc_fco_linha }} —
-                            {% if l.id_linha is not none %}{{ l.id_linha }} - {{ l.dsc_linha }}{% else %}sem vínculo{% endif %}
+                        <option value="{{ loop.index0 }}">
+                            Item {{ l.item }} · {{ l.linha }} - {{ l.dsc }} — {{ l.campo or 'sem campo' }}
                         </option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-lg-5">
-                    <label for="selLinha" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
-                        Linha do FCO
+                <div class="col-lg-4">
+                    <label for="selCampo" class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
+                        Campo do SISGEA <span class="text-muted fw-normal">(COR_VW014)</span>
                     </label>
-                    <select id="selLinha" class="form-select" style="width: 100%;">
-                        <option value="">— Sem vínculo —</option>
-                        {% for i in itens %}
-                        <option value="{{ i.id_linha }}">{{ i.id_linha }} - {{ i.dsc_linha }}</option>
-                        {% endfor %}
+                    <select id="selCampo" class="form-select" style="width: 100%;">
+                        <option value="">— Sem campo —</option>
+                        {% for c in campos %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="col-lg-2 d-grid">
@@ -111,27 +106,30 @@
                     </button>
                 </div>
             </div>
-            {% else %}
-            <div class="text-muted">
-                Nenhuma linha cadastrada na tabela de linhas do SISGEA. Use o botão <strong>Nova linha</strong> para cadastrar.
+            {% if not campos %}
+            <div class="alert alert-warning mt-3 mb-0" style="font-size: 0.85rem;">
+                A lista de campos do SISGEA (COR_VW014) não retornou nenhum valor.
             </div>
+            {% endif %}
+            {% else %}
+            <div class="text-muted">Nenhuma linha cadastrada. Use o botão <strong>Nova linha</strong> para cadastrar.</div>
             {% endif %}
         </div>
     </div>
 
     <!-- ============================================================ -->
-    <!-- LISTA DE LINHAS DO SISGEA                                   -->
+    <!-- LISTA                                                        -->
     <!-- ============================================================ -->
-    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px; overflow: hidden;">
+    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2" style="{{ cab_secao }}">
             <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
-                <i class="fas fa-list me-2"></i>Linhas do SISGEA
+                <i class="fas fa-list me-2"></i>Linhas do FCO
             </h5>
             <div class="d-flex gap-2 align-items-center flex-wrap">
                 <select id="filtroSituacao" class="form-select form-select-sm" style="width: auto;">
                     <option value="">Todas as situações</option>
-                    <option value="vinculada">Vinculadas</option>
-                    <option value="sem">Sem vínculo</option>
+                    <option value="vinculada">Vinculadas (com campo)</option>
+                    <option value="sem">Sem vínculo (sem campo)</option>
                 </select>
                 <input type="text" id="filtroTexto" class="form-control form-control-sm" style="width: 240px;"
                        placeholder="Pesquisar em todas as colunas...">
@@ -141,49 +139,61 @@
             </div>
         </div>
         <div class="card-body p-0">
+            {# Barra de rolagem lateral em cima da lista (sincronizada com a de baixo) #}
+            <div class="cc-scroll" id="scrollTopo" style="overflow-x: auto; overflow-y: hidden; width: 100%; height: 14px;">
+                <div style="height: 1px;"></div>
+            </div>
             {# Scroll próprio inline: o style.css global deixa .table-responsive com overflow: hidden #}
-            <div class="cc-scroll" style="max-height: 560px; overflow: auto; width: 100%;">
-                <table class="table table-hover table-sm mb-0 align-middle" id="tabContas"
-                       style="min-width: 900px; white-space: nowrap;">
+            <div class="cc-scroll" id="scrollTabela" style="max-height: 560px; overflow: auto; width: 100%;">
+                <table class="table table-hover table-sm mb-0 align-middle" id="tabLinhas" style="min-width: 1000px; white-space: nowrap;">
                     <thead style="position: sticky; top: 0; z-index: 2; background: #f8f9fc;">
+                        {# data-ordenar: clique no título classifica a coluna #}
                         <tr>
-                            <th style="{{ th_tab }} padding-left: 1.25rem;">ID linha SISGEA</th>
-                            <th style="{{ th_tab }}">Descrição da linha SISGEA</th>
-                            <th style="{{ th_tab }}">ID linha FCO</th>
-                            <th style="{{ th_tab }}">Descrição da linha FCO</th>
+                            <th style="{{ th_tab }} padding-left: 1.25rem;" data-ordenar="0">Item</th>
+                            <th style="{{ th_tab }}" data-ordenar="1">ID linha</th>
+                            <th style="{{ th_tab }}" data-ordenar="2">Descrição da linha</th>
+                            <th style="{{ th_tab }}" data-ordenar="3">Campo do SISGEA</th>
+                            <th style="{{ th_tab }}" data-ordenar="4">Situação</th>
                             <th style="{{ th_tab }} text-align: center;">Ação</th>
                         </tr>
                         <tr class="cc-filtros-coluna">
-                            <th style="background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;"><input type="text" class="form-control form-control-sm" data-coluna="0" data-modo="texto" placeholder="ID..."></th>
-                            <th style="background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;"><input type="text" class="form-control form-control-sm" data-coluna="1" data-modo="texto" placeholder="Descrição..."></th>
-                            <th style="background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;"><select class="form-select form-select-sm" data-coluna="2" data-modo="exato"><option value="__todos__">Todos</option></select></th>
-                            <th style="background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;"><select class="form-select form-select-sm" data-coluna="3" data-modo="exato"><option value="__todos__">Todos</option></select></th>
-                            <th style="background: #fff; border-bottom: 2px solid #e3e6f0; padding: 0.35rem 0.5rem;"></th>
+                            <th style="{{ th_f }}"><select class="form-select form-select-sm" data-coluna="0" data-modo="exato"><option value="__todos__">Todos</option></select></th>
+                            <th style="{{ th_f }}"><input type="text" class="form-control form-control-sm" data-coluna="1" data-modo="texto" placeholder="ID..."></th>
+                            <th style="{{ th_f }}"><input type="text" class="form-control form-control-sm" data-coluna="2" data-modo="texto" placeholder="Descrição..."></th>
+                            <th style="{{ th_f }}"><select class="form-select form-select-sm" data-coluna="3" data-modo="exato"><option value="__todos__">Todos</option></select></th>
+                            <th style="{{ th_f }}"><select class="form-select form-select-sm" data-coluna="4" data-modo="exato"><option value="__todos__">Todos</option></select></th>
+                            <th style="{{ th_f }}"></th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for c in linhas %}
-                        <tr data-situacao="{{ 'vinculada' if c.id_linha is not none else 'sem' }}"
-                            data-busca="{{ (c.id_fco_linha ~ ' ' ~ c.dsc_fco_linha ~ ' ' ~ (c.id_linha if c.id_linha is not none else '') ~ ' ' ~ c.dsc_linha) | lower }}">
-                            <td style="padding-left: 1.25rem; font-weight: 600;">{{ c.id_fco_linha or '-' }}</td>
-                            <td data-filtro="{{ c.dsc_fco_linha }}">{{ c.dsc_fco_linha or '-' }}</td>
-                            <td data-filtro="{{ c.id_linha if c.id_linha is not none else 'Sem vínculo' }}">{{ c.id_linha if c.id_linha is not none else '-' }}</td>
-                            <td data-filtro="{{ (c.dsc_linha or '(linha não encontrada nos itens do FCO)') if c.id_linha is not none else 'Sem vínculo' }}">
-                                {% if c.id_linha is not none %}
-                                    {{ c.dsc_linha or '(linha não encontrada nos itens do FCO)' }}
+                        {% for l in linhas %}
+                        <tr data-situacao="{{ l.situacao }}"
+                            data-busca="{{ (l.item ~ ' ' ~ l.dsc_item ~ ' ' ~ l.linha ~ ' ' ~ l.dsc ~ ' ' ~ l.campo) | lower }}">
+                            <td style="padding-left: 1.25rem;" data-filtro="{{ l.item }}{{ (' - ' ~ l.dsc_item) if l.dsc_item else '' }}">
+                                <span class="fw-semibold">{{ l.item }}</span>
+                                {% if l.dsc_item %}<span class="text-muted">- {{ l.dsc_item }}</span>{% endif %}
+                            </td>
+                            <td class="fw-semibold">{{ l.linha }}</td>
+                            <td>{{ l.dsc or '-' }}</td>
+                            <td data-filtro="{{ l.campo or 'Sem campo' }}">
+                                {% if l.campo %}<span class="fw-semibold" style="color: #224abe;">{{ l.campo }}</span>{% else %}<span class="text-muted">-</span>{% endif %}
+                            </td>
+                            <td data-filtro="{{ 'Vinculada' if l.situacao == 'vinculada' else 'Sem vínculo' }}">
+                                {% if l.situacao == 'vinculada' %}
+                                <span class="badge bg-success">Vinculada</span>
                                 {% else %}
-                                    <span class="badge bg-warning text-dark">Sem vínculo</span>
+                                <span class="badge bg-warning text-dark">Sem vínculo</span>
                                 {% endif %}
                             </td>
                             <td style="text-align: center;">
-                                <button type="button" class="btn btn-outline-primary btn-sm js-ignore-loading btn-editar-vinculo"
-                                        data-conta="{{ c.pk }}" title="Alterar vinculação">
+                                <button type="button" class="btn btn-outline-primary btn-sm js-ignore-loading btn-editar"
+                                        data-indice="{{ loop.index0 }}" title="Editar linha">
                                     <i class="fas fa-pen"></i>
                                 </button>
                             </td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="5" class="text-center text-muted py-4">Nenhuma linha cadastrada.</td></tr>
+                        <tr><td colspan="6" class="text-center text-muted py-4">Nenhuma linha cadastrada.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -196,50 +206,58 @@
 </div>
 
 <!-- ============================================================ -->
-<!-- MODAL NOVA LINHA                                             -->
+<!-- MODAL NOVA / EDITAR LINHA                                    -->
 <!-- ============================================================ -->
-<div class="modal fade" id="modalNovaConta" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
+<div class="modal fade" id="modalLinha" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content" style="border-radius: 12px;">
             <div class="modal-header" style="background: linear-gradient(135deg, #1cc88a, #13855c); color: #fff;">
-                <h5 class="modal-title" style="color: #fff !important;"><i class="fas fa-plus me-2"></i>Nova linha do SISGEA</h5>
+                <h5 class="modal-title" style="color: #fff !important;" id="tituloModal"><i class="fas fa-plus me-2"></i>Nova linha</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
                 {# Tipo e tamanho dos campos vêm do banco (INFORMATION_SCHEMA da COR_TB037) #}
-                <div class="mb-3">
-                    <label for="novaConta" class="form-label fw-semibold">ID da linha do SISGEA <span class="text-danger">*</span></label>
-                    <input type="{{ 'number' if campo_id.numero else 'text' }}" id="novaConta" class="form-control"
-                           {% if campo_id.tamanho %}maxlength="{{ campo_id.tamanho }}"{% endif %}
-                           {% if campo_id.numero %}step="1"{% endif %}>
-                    {% if campo_id.tamanho %}<div class="form-text">Máximo de {{ campo_id.tamanho }} caracteres.</div>{% endif %}
-                </div>
-                <div class="mb-3">
-                    <label for="novoTipo" class="form-label fw-semibold">Descrição da linha do SISGEA <span class="text-danger">*</span></label>
-                    <input type="text" id="novoTipo" class="form-control" style="text-transform: uppercase;"
-                           {% if campo_dsc.tamanho %}maxlength="{{ campo_dsc.tamanho }}"{% endif %}>
-                    {% if campo_dsc.tamanho %}<div class="form-text">Máximo de {{ campo_dsc.tamanho }} caracteres.</div>{% endif %}
-                </div>
-                <div class="mb-1">
-                    <label for="novaLinha" class="form-label fw-semibold">Linha do FCO</label>
-                    <select id="novaLinha" class="form-select" style="width: 100%;">
-                        <option value="">— Sem vínculo —</option>
-                        {% for i in itens %}
-                        <option value="{{ i.id_linha }}">{{ i.id_linha }} - {{ i.dsc_linha }}</option>
-                        {% endfor %}
-                    </select>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="mItem" class="form-label fw-semibold">Item <span class="text-danger">*</span></label>
+                        <select id="mItem" class="form-select" style="width: 100%;">
+                            <option value="">Selecione...</option>
+                            {% for i in itens %}<option value="{{ i.cod }}">{{ i.cod }} - {{ i.dsc }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="mLinha" class="form-label fw-semibold">ID da linha <span class="text-danger">*</span></label>
+                        <input type="{{ 'number' if campo_linha.numero else 'text' }}" id="mLinha" class="form-control"
+                               {% if campo_linha.tamanho %}maxlength="{{ campo_linha.tamanho }}"{% endif %}
+                               {% if campo_linha.numero %}step="1"{% endif %}>
+                    </div>
+                    <div class="col-12">
+                        <label for="mDsc" class="form-label fw-semibold">Descrição da linha</label>
+                        <input type="text" id="mDsc" class="form-control" style="text-transform: uppercase;"
+                               {% if campo_dsc.tamanho %}maxlength="{{ campo_dsc.tamanho }}"{% endif %}>
+                        {% if campo_dsc.tamanho %}<div class="form-text">Máximo de {{ campo_dsc.tamanho }} caracteres.</div>{% endif %}
+                    </div>
+                    <div class="col-12">
+                        <label for="mCampo" class="form-label fw-semibold">Campo do SISGEA</label>
+                        <select id="mCampo" class="form-select" style="width: 100%;">
+                            <option value="">— Sem campo —</option>
+                            {% for c in campos %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                        </select>
+                    </div>
                 </div>
                 <div id="msgModal" class="mt-3" style="display:none;"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary js-ignore-loading" data-bs-dismiss="modal">Cancelar</button>
-                <button type="button" class="btn btn-success js-ignore-loading" id="btnSalvarNova">
+                <button type="button" class="btn btn-success js-ignore-loading" id="btnSalvarModal">
                     <i class="fas fa-save me-1"></i> Salvar
                 </button>
             </div>
         </div>
     </div>
 </div>
+
+<script type="application/json" id="dadosLinhas">{{ linhas | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
@@ -247,6 +265,9 @@
     .cc-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
     .cc-scroll::-webkit-scrollbar-thumb { background: #b7c3e8; border-radius: 6px; }
     .cc-scroll::-webkit-scrollbar-track { background: #f1f3f9; }
+    /* O style.css global deixa todo .card com overflow: hidden e sobe o card no hover */
+    #cardVincular { overflow: visible !important; position: relative; z-index: 20; }
+    #cardVincular:hover { transform: none !important; }
 </style>
 {{ super() }}
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -256,8 +277,8 @@
 <script>
 (function () {
     const URL_SALVAR = "{{ url_for('contas_contabeis.vinculacao_fco_salvar') }}";
-    const URL_NOVA = "{{ url_for('contas_contabeis.vinculacao_fco_nova') }}";
     const HEADERS = {'Content-Type': 'application/json', 'X-Silent-Request': 'true'};
+    const LINHAS = JSON.parse(document.getElementById('dadosLinhas').textContent);
 
     function mostrarMensagem(alvo, tipo, texto) {
         const el = document.getElementById(alvo);
@@ -266,112 +287,114 @@
         el.style.display = 'block';
         if (alvo === 'ccMensagem') { window.scrollTo({top: 0, behavior: 'smooth'}); }
     }
-
-    function postar(url, corpo) {
-        return fetch(url, {method: 'POST', headers: HEADERS, body: JSON.stringify(corpo)})
-            .then(function (r) {
-                return r.json().catch(function () { return {sucesso: false, mensagem: 'Resposta inválida do servidor.'}; });
-            });
+    function postar(corpo) {
+        return fetch(URL_SALVAR, {method: 'POST', headers: HEADERS, body: JSON.stringify(corpo)})
+            .then(function (r) { return r.json().catch(function () { return {sucesso: false, mensagem: 'Resposta inválida do servidor.'}; }); });
+    }
+    // Valores originais da linha (identificam a linha na COR_TB037, que não tem chave)
+    function originais(l) {
+        return {o_item: l.item, o_linha: l.linha, o_dsc: l.dsc, o_campo: l.campo};
     }
 
-    // ---------------- Select2 (dropdowns com pesquisa) ----------------
-    const opcoesSelect2 = {theme: 'bootstrap-5', language: 'pt-BR', width: '100%'};
-    if (document.getElementById('selConta')) {
-        $('#selConta').select2(Object.assign({}, opcoesSelect2, {placeholder: 'Digite para pesquisar a linha...', allowClear: true}));
-        $('#selLinha').select2(opcoesSelect2);
-
-        // Ao escolher a linha do SISGEA, já mostra a linha do FCO atual dela
-        $('#selConta').on('change', function () {
-            const opt = this.options[this.selectedIndex];
-            const idLinha = opt ? (opt.getAttribute('data-id-linha') || '') : '';
-            $('#selLinha').val(idLinha).trigger('change');
+    // ---------------- Select2 ----------------
+    const base = {theme: 'bootstrap-5', language: 'pt-BR', width: '100%'};
+    if (document.getElementById('selLinhaFco')) {
+        $('#selLinhaFco').select2(Object.assign({}, base, {placeholder: 'Digite para pesquisar a linha...', allowClear: true}));
+        $('#selCampo').select2(Object.assign({}, base, {placeholder: '— Sem campo —', allowClear: true}));
+        // Ao escolher a linha, mostra o campo atual dela
+        $('#selLinhaFco').on('change', function () {
+            const l = LINHAS[parseInt(this.value, 10)];
+            $('#selCampo').val(l ? (l.campo || '') : '').trigger('change');
         });
     }
-    $('#novaLinha').select2(Object.assign({}, opcoesSelect2, {dropdownParent: $('#modalNovaConta')}));
+    const baseModal = Object.assign({}, base, {dropdownParent: $('#modalLinha')});
+    $('#mItem').select2(Object.assign({}, baseModal, {placeholder: 'Selecione o item'}));
+    $('#mCampo').select2(Object.assign({}, baseModal, {placeholder: '— Sem campo —', allowClear: true}));
 
-    // ---------------- Vincular ----------------
+    // ---------------- Vincular (só o campo do SISGEA) ----------------
     const btnVincular = document.getElementById('btnVincular');
     if (btnVincular) {
         btnVincular.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopImmediatePropagation();
-            const conta = $('#selConta').val();
-            const linha = $('#selLinha').val();
-            if (!conta) { mostrarMensagem('ccMensagem', 'warning', 'Selecione a linha do SISGEA.'); return; }
-
+            const l = LINHAS[parseInt($('#selLinhaFco').val(), 10)];
+            if (!l) { mostrarMensagem('ccMensagem', 'warning', 'Selecione a linha do FCO.'); return; }
+            const corpo = Object.assign({item: l.item, linha: l.linha, dsc: l.dsc, campo: $('#selCampo').val() || ''}, originais(l));
             btnVincular.disabled = true;
-            postar(URL_SALVAR, {pk: conta, id_linha: linha})
-                .then(function (d) {
-                    if (d.sucesso) {
-                        mostrarMensagem('ccMensagem', 'success', d.mensagem);
-                        setTimeout(function () { window.location.reload(); }, 700);
-                    } else {
-                        mostrarMensagem('ccMensagem', 'danger', d.mensagem);
-                        btnVincular.disabled = false;
-                    }
-                })
-                .catch(function () {
-                    mostrarMensagem('ccMensagem', 'danger', 'Erro de comunicação com o servidor.');
+            postar(corpo).then(function (d) {
+                if (d.sucesso) {
+                    mostrarMensagem('ccMensagem', 'success', d.mensagem);
+                    setTimeout(function () { window.location.reload(); }, 700);
+                } else {
+                    mostrarMensagem('ccMensagem', 'danger', d.mensagem);
                     btnVincular.disabled = false;
-                });
+                }
+            }).catch(function () {
+                mostrarMensagem('ccMensagem', 'danger', 'Erro de comunicação com o servidor.');
+                btnVincular.disabled = false;
+            });
         });
     }
 
-    // Botão "alterar" da tabela: leva a linha para o bloco de vinculação
-    document.querySelectorAll('.btn-editar-vinculo').forEach(function (btn) {
+    // ---------------- Modal: nova linha / editar linha ----------------
+    const modal = new bootstrap.Modal(document.getElementById('modalLinha'));
+    let editando = null;   // linha original (ou null = nova)
+
+    function abrirModal(l) {
+        editando = l || null;
+        document.getElementById('tituloModal').innerHTML = l
+            ? '<i class="fas fa-pen me-2"></i>Editar linha'
+            : '<i class="fas fa-plus me-2"></i>Nova linha';
+        $('#mItem').val(l ? l.item : '').trigger('change');
+        document.getElementById('mLinha').value = l ? l.linha : '';
+        document.getElementById('mDsc').value = l ? l.dsc : '';
+        $('#mCampo').val(l ? (l.campo || '') : '').trigger('change');
+        document.getElementById('msgModal').style.display = 'none';
+        document.getElementById('btnSalvarModal').disabled = false;
+        modal.show();
+    }
+    document.getElementById('btnNovaLinha').addEventListener('click', function (e) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        abrirModal(null);
+    });
+    document.querySelectorAll('.btn-editar').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            $('#selConta').val(btn.getAttribute('data-conta')).trigger('change');
-            document.getElementById('cardVincular').scrollIntoView({behavior: 'smooth', block: 'start'});
-            setTimeout(function () { $('#selLinha').select2('open'); }, 400);
+            e.preventDefault(); e.stopImmediatePropagation();
+            abrirModal(LINHAS[parseInt(btn.getAttribute('data-indice'), 10)]);
         });
     });
 
-    // ---------------- Nova linha ----------------
-    const modalEl = document.getElementById('modalNovaConta');
-    const modal = new bootstrap.Modal(modalEl);
-    document.getElementById('btnNovaConta').addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        document.getElementById('novaConta').value = '';
-        document.getElementById('novoTipo').value = '';
-        $('#novaLinha').val('').trigger('change');
-        document.getElementById('msgModal').style.display = 'none';
-        modal.show();
+    const btnSalvarModal = document.getElementById('btnSalvarModal');
+    btnSalvarModal.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        const corpo = {
+            item: $('#mItem').val() || '',
+            linha: document.getElementById('mLinha').value.trim(),
+            dsc: document.getElementById('mDsc').value.trim(),
+            campo: $('#mCampo').val() || ''
+        };
+        if (!corpo.item) { mostrarMensagem('msgModal', 'warning', 'Selecione o item.'); return; }
+        if (!corpo.linha) { mostrarMensagem('msgModal', 'warning', 'Informe o ID da linha.'); return; }
+        if (editando) { Object.assign(corpo, originais(editando)); }
+        btnSalvarModal.disabled = true;
+        postar(corpo).then(function (d) {
+            if (d.sucesso) {
+                mostrarMensagem('msgModal', 'success', d.mensagem);
+                setTimeout(function () { window.location.reload(); }, 700);
+            } else {
+                mostrarMensagem('msgModal', 'danger', d.mensagem);
+                btnSalvarModal.disabled = false;
+            }
+        }).catch(function () {
+            mostrarMensagem('msgModal', 'danger', 'Erro de comunicação com o servidor.');
+            btnSalvarModal.disabled = false;
+        });
     });
 
-    const btnSalvarNova = document.getElementById('btnSalvarNova');
-    btnSalvarNova.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const conta = document.getElementById('novaConta').value.trim();
-        const tipo = document.getElementById('novoTipo').value.trim().toUpperCase();
-        const linha = $('#novaLinha').val();
-        if (!conta) { mostrarMensagem('msgModal', 'warning', 'Informe o ID da linha do SISGEA.'); return; }
-        if (!tipo) { mostrarMensagem('msgModal', 'warning', 'Informe a descrição da linha do SISGEA.'); return; }
-
-        btnSalvarNova.disabled = true;
-        postar(URL_NOVA, {id_fco_linha: conta, dsc_fco_linha: tipo, id_linha: linha})
-            .then(function (d) {
-                if (d.sucesso) {
-                    mostrarMensagem('msgModal', 'success', d.mensagem);
-                    setTimeout(function () { window.location.reload(); }, 700);
-                } else {
-                    mostrarMensagem('msgModal', 'danger', d.mensagem);
-                    btnSalvarNova.disabled = false;
-                }
-            })
-            .catch(function () {
-                mostrarMensagem('msgModal', 'danger', 'Erro de comunicação com o servidor.');
-                btnSalvarNova.disabled = false;
-            });
-    });
-
-    // ---------------- Filtros da tabela (app/static/js/filtro-tabela.js) ----------------
-    // Situação (vinculadas / sem vínculo), busca geral e um filtro por coluna no cabeçalho
+    // ---------------- Filtros e classificação da tabela (filtro-tabela.js) ----------------
+    CCFiltroTabela.scrollTopo('scrollTopo', 'scrollTabela');
     CCFiltroTabela.iniciar({
-        tabela: 'tabContas', situacao: 'filtroSituacao', texto: 'filtroTexto',
+        tabela: 'tabLinhas', situacao: 'filtroSituacao', texto: 'filtroTexto',
         contador: 'qtdVisiveis', limpar: 'btnLimparFiltros'
     });
 })();
