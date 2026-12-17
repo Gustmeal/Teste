@@ -2421,7 +2421,7 @@ def _cf_ler_filtros():
             if v and v not in valores:
                 valores.append(v)
         return valores
-    return fonte, datas, dt_ref, _lista('item'), _lista('agrup')
+    return fonte, datas, dt_ref, _lista('linha'), _lista('agrup')
 
 
 def _cf_linhas(fonte, dt_ref, previa_indisponivel):
@@ -2432,10 +2432,11 @@ def _cf_linhas(fonte, dt_ref, previa_indisponivel):
     return _cf_ler_previa()
 
 
-def _cf_montar(linhas, itens=None, agrups=None):
-    """Uma linha por item + linha contábil, somando os agrupamentos (já filtrados)."""
+def _cf_montar(linhas, linhas_sel=None, agrups=None):
+    """Uma linha por item + linha contábil, somando os agrupamentos (já filtrados).
+    Filtros: linha contábil (ID_LINHA_CONTABIL) e agrupamento."""
     filtradas = [l for l in linhas
-                 if (not itens or l['item'] in itens) and (not agrups or l['agrup'] in agrups)]
+                 if (not linhas_sel or l['linha'] in linhas_sel) and (not agrups or l['agrup'] in agrups)]
     zero = Decimal('0')
     por_chave = {}
     for l in filtradas:
@@ -2460,7 +2461,7 @@ def _cf_montar(linhas, itens=None, agrups=None):
 @sistema_requerido(SISTEMA)
 def conciliacao_fco():
     db.session.expire_all()
-    fonte, datas, dt_ref, itens_sel, agrups_sel = _cf_ler_filtros()
+    fonte, datas, dt_ref, linhas_sel, agrups_sel = _cf_ler_filtros()
     erro = None
     try:
         status = _cf_status()
@@ -2479,11 +2480,17 @@ def conciliacao_fco():
         erro = 'Erro ao consultar os dados: {}'.format(e)
 
     # Opções dos filtros (valores que existem na origem escolhida)
-    opcoes_itens = sorted(set(l['item'] for l in linhas_fonte), key=_chave_ordem)
+    # Linhas contábeis: valor = ID_LINHA_CONTABIL; rótulo = "ID - descrição"
+    dsc_linha = {}
+    for l in linhas_fonte:
+        if l['linha'] not in dsc_linha or (not dsc_linha[l['linha']] and l['dsc']):
+            dsc_linha[l['linha']] = l['dsc']
+    opcoes_linhas = [(k, '{} - {}'.format(k, dsc_linha[k]) if dsc_linha[k] else k)
+                     for k in sorted(dsc_linha, key=_chave_ordem)]
     opcoes_agrups = sorted(set(l['agrup'] for l in linhas_fonte), key=_chave_ordem)
-    itens_sel = [i for i in itens_sel if i in opcoes_itens]
+    linhas_sel = [i for i in linhas_sel if i in dsc_linha]
     agrups_sel = [a for a in agrups_sel if a in opcoes_agrups]
-    tabela = _cf_montar(linhas_fonte, itens_sel, agrups_sel)
+    tabela = _cf_montar(linhas_fonte, linhas_sel, agrups_sel)
 
     if fonte == FONTE_HISTORICO:
         dt_tabela = dt_ref
@@ -2495,8 +2502,8 @@ def conciliacao_fco():
         'contas_contabeis/conciliacao_fco.html',
         status=status, erro=erro, fonte=fonte, datas_historico=datas, dt_ref=dt_ref,
         dt_tabela=dt_tabela, previa_indisponivel=previa_indisponivel,
-        opcoes_itens=opcoes_itens, opcoes_agrups=opcoes_agrups,
-        itens_sel=itens_sel, agrups_sel=agrups_sel, tabela=tabela, fmt=_fmt_br,
+        opcoes_linhas=opcoes_linhas, opcoes_agrups=[(a, a) for a in opcoes_agrups],
+        linhas_sel=linhas_sel, agrups_sel=agrups_sel, tabela=tabela, fmt=_fmt_br,
         FONTE_PREVIA=FONTE_PREVIA, FONTE_HISTORICO=FONTE_HISTORICO,
     )
 
@@ -2550,10 +2557,10 @@ def conciliacao_fco_guardar():
 @sistema_requerido(SISTEMA)
 def conciliacao_fco_exportar():
     """Excel com a tabela da tela (aba Conciliação) e as linhas por agrupamento (aba Dados)."""
-    fonte, _datas, dt_ref, itens_sel, agrups_sel = _cf_ler_filtros()
+    fonte, _datas, dt_ref, linhas_sel, agrups_sel = _cf_ler_filtros()
     status = _cf_status()
     linhas_fonte = _cf_linhas(fonte, dt_ref, bool(status['ja_gravado']))
-    tabela = _cf_montar(linhas_fonte, itens_sel, agrups_sel)
+    tabela = _cf_montar(linhas_fonte, linhas_sel, agrups_sel)
     if fonte == FONTE_HISTORICO:
         dt_tabela, titulo_fonte = dt_ref, 'Histórico'
     else:
@@ -2572,8 +2579,8 @@ def conciliacao_fco_exportar():
     ws.title = 'Conciliação'
     ws.cell(row=1, column=1, value='Conciliação SISGEA X FCO - {}{}'.format(
         titulo_fonte, ' - ' + dt_tabela.strftime('%d/%m/%Y') if dt_tabela else '')).font = Font(bold=True, size=13)
-    ws.cell(row=2, column=1, value='Itens: {} | Agrupamentos: {}'.format(
-        ', '.join(itens_sel) or 'Todos', ', '.join(agrups_sel) or 'Todos')).font = Font(italic=True, color='666666')
+    ws.cell(row=2, column=1, value='Linhas: {} | Agrupamentos: {}'.format(
+        ', '.join(linhas_sel) or 'Todas', ', '.join(agrups_sel) or 'Todos')).font = Font(italic=True, color='666666')
     cab = ['Item contábil', 'Linha contábil', 'Descrição', 'VR FCO', 'VR Operacional SISGEA', 'Diferença']
     for c, nome in enumerate(cab, start=1):
         cel = ws.cell(row=4, column=c, value=nome)

@@ -15,21 +15,22 @@
     {%- else -%}{{ fmt(v) }}{%- endif -%}
 {%- endmacro %}
 
-{% macro filtro_multi(nome, titulo, opcoes, selecionados) -%}
+{# opcoes: lista de (valor, rótulo) vinda do back end #}
+{% macro filtro_multi(nome, titulo, opcoes, selecionados, vazio='Todos') -%}
 <label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">{{ titulo }}</label>
 <div class="dropdown">
     <button class="form-select form-select-sm text-start js-ignore-loading" type="button"
             data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
             style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-        {% if selecionados %}{{ selecionados | join(', ') if selecionados|length <= 3 else (selecionados|length ~ ' selecionados') }}{% else %}Todos{% endif %}
+        {% if selecionados %}{{ selecionados | join(', ') if selecionados|length <= 3 else (selecionados|length ~ ' selecionados') }}{% else %}{{ vazio }}{% endif %}
     </button>
-    <div class="dropdown-menu p-2 shadow" style="min-width: 220px;">
+    <div class="dropdown-menu p-2 shadow" style="min-width: 300px;">
         <div class="cc-scroll" style="max-height: 260px; overflow-y: auto;">
-            {% for o in opcoes %}
+            {% for valor_op, rotulo_op in opcoes %}
             <div class="form-check mb-1">
-                <input class="form-check-input" type="checkbox" name="{{ nome }}" value="{{ o }}"
-                       id="{{ nome }}_{{ loop.index }}" {% if o in selecionados %}checked{% endif %}>
-                <label class="form-check-label" for="{{ nome }}_{{ loop.index }}">{{ o }}</label>
+                <input class="form-check-input" type="checkbox" name="{{ nome }}" value="{{ valor_op }}"
+                       id="{{ nome }}_{{ loop.index }}" {% if valor_op in selecionados %}checked{% endif %}>
+                <label class="form-check-label" for="{{ nome }}_{{ loop.index }}">{{ rotulo_op }}</label>
             </div>
             {% else %}
             <div class="text-muted small px-1">Sem valores nesta origem.</div>
@@ -38,7 +39,7 @@
         {% if opcoes %}
         <hr class="my-2">
         <div class="d-flex gap-1">
-            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill js-ignore-loading js-limpar-opcoes">Todos</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill js-ignore-loading js-limpar-opcoes">Limpar</button>
             <button type="submit" class="btn btn-primary btn-sm flex-fill">Aplicar</button>
         </div>
         {% endif %}
@@ -149,14 +150,14 @@
                 <div style="font-size: 0.8rem; opacity: 0.9;">
                     {{ 'Prévia atual' if fonte == FONTE_PREVIA else 'Histórico' }}
                     {% if dt_tabela %} · referência {{ dt_tabela.strftime('%d/%m/%Y') }}{% endif %}
-                    · {% if itens_sel %}itens: {{ itens_sel | join(', ') }}{% else %}todos os itens{% endif %}
+                    · {% if linhas_sel %}linhas: {{ linhas_sel | join(', ') }}{% else %}todas as linhas{% endif %}
                     · {% if agrups_sel %}agrupamentos: {{ agrups_sel | join(', ') }}{% else %}todos os agrupamentos{% endif %}
                 </div>
             </div>
             {% if tabela.linhas %}
             {# download: o auto-loading.js não abre o overlay #}
             <a class="btn btn-light btn-sm js-ignore-loading" download
-               href="{{ url_for('contas_contabeis.conciliacao_fco_exportar', fonte=fonte, dt=dt_ref.isoformat() if dt_ref else '', item=itens_sel, agrup=agrups_sel) }}">
+               href="{{ url_for('contas_contabeis.conciliacao_fco_exportar', fonte=fonte, dt=dt_ref.isoformat() if dt_ref else '', linha=linhas_sel, agrup=agrups_sel) }}">
                 <i class="fas fa-file-excel me-1" style="color: #1d6f42;"></i> Exportar Excel
             </a>
             {% endif %}
@@ -185,7 +186,7 @@
                     </select>
                 </div>
                 {% endif %}
-                <div class="col-md-3">{{ filtro_multi('item', 'Item contábil', opcoes_itens, itens_sel) }}</div>
+                <div class="col-md-3">{{ filtro_multi('linha', 'Linha contábil', opcoes_linhas, linhas_sel, 'Todas') }}</div>
                 <div class="col-md-3">{{ filtro_multi('agrup', 'Agrupamento', opcoes_agrups, agrups_sel) }}</div>
                 <div class="col-md-1 d-grid">
                     <a href="{{ url_for('contas_contabeis.conciliacao_fco', fonte=fonte) }}" class="btn btn-outline-secondary btn-sm" title="Limpar filtros">
