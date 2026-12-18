@@ -53,8 +53,11 @@ pode ser incluída se existir no CO_CONTA da BDG.COR_TB012_BALANCETE.
      com os mesmos filtros.
 
 4. Auditoria
-   - SD OPER ZERO                   -> BDG.COR_VW009_FCO_AUDITORIA_SD_OPER_ZERO
-   - Baixa Não Marcada (Evolução)   -> BDG.COR_VW010_FCO_AUDITORIA_BAIXA_NAO_MARCADA_EVOLUCAO
+   - SD OPER ZERO                        -> BDG.COR_VW009_FCO_AUDITORIA_SD_OPER_ZERO
+   - Baixa Não Marcada (Evolução)        -> BDG.COR_VW010_FCO_AUDITORIA_BAIXA_NAO_MARCADA_EVOLUCAO
+   - Contratos sem Critério no Operacional -> BDG.COR_VW018_FCO_AUDITORIA_CTR_SEM_CRITERIO_NO_OPERACIONAL
+   - Contratos que Não Estão no FCO      -> BDG.COR_VW019_FCO_AUDITORIA_CTR_NAO_ESTAO_FCO
+   - Diferença de Valores                -> BDG.COR_VW020_FCO_AUDITORIA_DIFERENCA_VALORES
    - Filtros no back end (WHERE parametrizado), paginação no SQL Server
      (OFFSET/FETCH), ordenação por coluna, resumo por agrupamento e
      exportação para Excel com os mesmos filtros. NO_AGRUPAMENTO é filtro
@@ -1831,6 +1834,8 @@ def sisgea_exportar(fonte):
 # A mesma rota e o mesmo template atendem os dois.
 #   tipo da coluna: 'data' | 'inteiro' | 'texto' | 'bit' | 'valor' (R$, 2 casas)
 #   colunas_valor: colunas somadas no resumo (total geral e por agrupamento)
+#   agrup_cod / agrup_nome: colunas do agrupamento usadas no resumo (nome é opcional;
+#   padrão COD_AGRUPAMENTO / NO_AGRUPAMENTO). O resumo filtra pelo nome ou, sem nome, pelo código.
 #   filtro:
 #     'multi'  -> caixas de seleção com os valores que existem na view
 #     'faixa'  -> data de / até
@@ -1887,6 +1892,96 @@ AUDITORIAS = {
             ('fkContratoSISCTR', 'contem'),
         ],
         'ordem_padrao': ('NO_AGRUPAMENTO', 'fkContratoSISCTR'),
+    },
+
+    'ctr-sem-criterio-operacional': {
+        'view': '[BDG].[COR_VW018_FCO_AUDITORIA_CTR_SEM_CRITERIO_NO_OPERACIONAL]',
+        'titulo': 'Contratos sem Critério no Operacional',
+        'subtitulo': 'Contratos sem critério no operacional',
+        'icone': 'fa-question-circle',
+        'cor': '#36b9cc',
+        'arquivo': 'Auditoria_Ctr_Sem_Criterio_Operacional',
+        'colunas': [
+            ('DT_REFERENCIA', 'Data de referência', 'data'),
+            ('fkContratoSISCTR', 'Contrato SISCTR', 'inteiro'),
+            ('CD_AGRUPAMENTO', 'Cód. agrupamento', 'inteiro'),
+            ('SD_CONTABIL_LIQUIDO', 'Saldo contábil líquido', 'texto'),
+            ('VR_SD_CONTABIL_LIQUIDO', 'Valor saldo contábil líquido', 'valor'),
+            ('OBS', 'Observação', 'texto'),
+        ],
+        'agrup_cod': 'CD_AGRUPAMENTO',
+        'agrup_nome': None,
+        'colunas_valor': ['VR_SD_CONTABIL_LIQUIDO'],
+        'filtros': [
+            ('CD_AGRUPAMENTO', 'multi'),
+            ('DT_REFERENCIA', 'multi'),
+            ('SD_CONTABIL_LIQUIDO', 'multi'),
+            ('OBS', 'multi'),
+            ('fkContratoSISCTR', 'contem'),
+        ],
+        'ordem_padrao': ('CD_AGRUPAMENTO', 'fkContratoSISCTR'),
+    },
+    'ctr-nao-estao-fco': {
+        'view': '[BDG].[COR_VW019_FCO_AUDITORIA_CTR_NAO_ESTAO_FCO]',
+        'titulo': 'Contratos que Não Estão no FCO',
+        'subtitulo': 'Contratos que não estão no FCO',
+        'icone': 'fa-file-excel',
+        'cor': '#6f42c1',
+        'arquivo': 'Auditoria_Ctr_Nao_Estao_FCO',
+        'colunas': [
+            ('DT_REFERENCIA', 'Data de referência', 'data'),
+            ('fkContratoSISCTR', 'Contrato SISCTR', 'inteiro'),
+            ('COD_AGRUP', 'Cód. agrupamento', 'inteiro'),
+            ('VR_DIV_VENCIDA_CONTABIL', 'Dívida vencida contábil', 'valor'),
+            ('VR_SD_CONTABIL_LIQUIDO', 'Saldo contábil líquido', 'valor'),
+            ('VR_DIV_TOTAL', 'Dívida total', 'valor'),
+            ('BT_CTR_BAIXADO_PREJ', 'Baixado a prejuízo', 'bit'),
+            ('DS_BLOCO', 'Bloco', 'texto'),
+            ('VR_ADJUDICACAO_INFORMADO', 'Adjudicação informada', 'valor'),
+            ('OBS', 'Observação', 'texto'),
+        ],
+        'agrup_cod': 'COD_AGRUP',
+        'agrup_nome': None,
+        'colunas_valor': ['VR_DIV_VENCIDA_CONTABIL', 'VR_SD_CONTABIL_LIQUIDO', 'VR_DIV_TOTAL',
+                          'VR_ADJUDICACAO_INFORMADO'],
+        'filtros': [
+            ('COD_AGRUP', 'multi'),
+            ('DT_REFERENCIA', 'multi'),
+            ('BT_CTR_BAIXADO_PREJ', 'multi'),
+            ('DS_BLOCO', 'multi'),
+            ('OBS', 'multi'),
+            ('fkContratoSISCTR', 'contem'),
+        ],
+        'ordem_padrao': ('COD_AGRUP', 'fkContratoSISCTR'),
+    },
+    'diferenca-valores': {
+        'view': '[BDG].[COR_VW020_FCO_AUDITORIA_DIFERENCA_VALORES]',
+        'titulo': 'Diferença de Valores',
+        'subtitulo': 'Contratos com diferença de valores entre o FCO e o SISGEA',
+        'icone': 'fa-not-equal',
+        'cor': '#fd7e14',
+        'arquivo': 'Auditoria_Diferenca_Valores',
+        'colunas': [
+            ('DT_REFERENCIA', 'Data de referência', 'data'),
+            ('fkContratoSISCTR', 'Contrato SISCTR', 'inteiro'),
+            ('COD_AGRUP', 'Cód. agrupamento', 'inteiro'),
+            ('dsAgrupamentoSISCONT', 'Agrupamento', 'texto'),
+            ('LINHA', 'Linha', 'texto'),
+            ('VALOR_FCO', 'Valor FCO', 'valor'),
+            ('VALOR_SISGEA', 'Valor SISGEA', 'valor'),
+            ('DIFERENCA', 'Diferença', 'valor'),
+        ],
+        'agrup_cod': 'COD_AGRUP',
+        'agrup_nome': 'dsAgrupamentoSISCONT',
+        'colunas_valor': ['VALOR_FCO', 'VALOR_SISGEA', 'DIFERENCA'],
+        'filtros': [
+            ('dsAgrupamentoSISCONT', 'multi'),
+            ('COD_AGRUP', 'multi'),
+            ('DT_REFERENCIA', 'multi'),
+            ('LINHA', 'multi'),
+            ('fkContratoSISCTR', 'contem'),
+        ],
+        'ordem_padrao': ('dsAgrupamentoSISCONT', 'fkContratoSISCTR'),
     },
 }
 
@@ -2052,17 +2147,31 @@ def _aud_opcoes(cfg):
     return opcoes
 
 
+def _aud_agrup(cfg):
+    """
+    Colunas do agrupamento do relatório: (código, nome ou None, coluna usada no filtro
+    ao clicar no selo do resumo).
+    """
+    cod = cfg.get('agrup_cod', 'COD_AGRUPAMENTO')
+    nome = cfg.get('agrup_nome', 'NO_AGRUPAMENTO')
+    return cod, nome, (nome or cod)
+
+
 def _aud_resumo(cfg, where, params):
     """Quantidade (e soma das colunas_valor, se houver) por agrupamento, já com os filtros."""
     cols_valor = cfg.get('colunas_valor') or []
+    col_cod, col_nome, col_filtro = _aud_agrup(cfg)
     soma = ''.join(', SUM([{c}]) AS [SOMA_{c}]'.format(c=c) for c in cols_valor)
+    grupo = '[{}]'.format(col_cod) + (', [{}]'.format(col_nome) if col_nome else '')
     sql = text("""
-        SELECT [COD_AGRUPAMENTO], [NO_AGRUPAMENTO], COUNT(1) AS QTD{soma}
+        SELECT {grupo}, COUNT(1) AS QTD{soma}
         FROM {view} {where}
-        GROUP BY [COD_AGRUPAMENTO], [NO_AGRUPAMENTO]
-    """.format(soma=soma, view=cfg['view'], where=where))
-    resumo = [{'cod': _txt(r['COD_AGRUPAMENTO']), 'nome': _txt(r['NO_AGRUPAMENTO']),
-               'chave_nome': _aud_valor_chave(r['NO_AGRUPAMENTO'], 'texto'), 'qtd': int(r['QTD'] or 0),
+        GROUP BY {grupo}
+    """.format(grupo=grupo, soma=soma, view=cfg['view'], where=where))
+    tipo_filtro = _aud_tipo(cfg, col_filtro)
+    resumo = [{'cod': _txt(r[col_cod]),
+               'nome': _txt(r[col_nome]) if col_nome else 'Agrupamento {}'.format(_txt(r[col_cod]) or '(vazio)'),
+               'chave_nome': _aud_valor_chave(r[col_filtro], tipo_filtro), 'qtd': int(r['QTD'] or 0),
                'valores': [{'rotulo': _aud_rotulo(cfg, c), 'valor': _dec(r['SOMA_' + c]) or Decimal('0')}
                            for c in cols_valor]}
               for r in db.session.execute(sql, params).mappings().all()]
@@ -2179,7 +2288,7 @@ def auditoria_relatorio(relatorio):
         pagina=pagina, total_paginas=total_paginas, tam_pagina=tam_pagina,
         tamanhos=AUD_TAMANHOS_PAGINA, ordem_col=ordem_col, ordem_dir=ordem_dir,
         base_args=base_args, outros=[(k, v['titulo']) for k, v in AUDITORIAS.items() if k != relatorio],
-        nulo=AUD_NULO, erro=erro,
+        nulo=AUD_NULO, erro=erro, agrup_filtro=_aud_agrup(cfg)[2], agrup_tem_nome=bool(_aud_agrup(cfg)[1]),
     )
 
 

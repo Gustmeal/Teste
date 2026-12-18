@@ -68,11 +68,11 @@
                     <div class="d-flex flex-wrap gap-2 cc-scroll" style="max-height: 110px; overflow-y: auto;">
                         {% set maior = resumo[0].qtd if resumo else 1 %}
                         {% for r in resumo %}
-                        <a href="{{ url_base }}?{{ ([('NO_AGRUPAMENTO', r.chave_nome)] + [('tam', tam_pagina)]) | urlencode }}"
+                        <a href="{{ url_base }}?{{ ([(agrup_filtro, r.chave_nome)] + [('tam', tam_pagina)]) | urlencode }}"
                            class="text-decoration-none" title="Filtrar pelo agrupamento {{ r.nome }}">
                             <span class="badge" style="background: #eef2fc; color: #224abe; font-size: 0.82rem; font-weight: 600; padding: 0.45rem 0.7rem; border: 1px solid #c9d4f3;">
                                 {{ r.nome or '(vazio)' }}
-                                {% if r.cod %}<span class="text-muted fw-normal">({{ r.cod }})</span>{% endif %}
+                                {% if r.cod and agrup_tem_nome %}<span class="text-muted fw-normal">({{ r.cod }})</span>{% endif %}
                                 <span class="badge ms-1" style="background: {{ cfg.cor }}; color: #fff;">{{ r.qtd | mil }}</span>
                                 {% for v in r.valores %}<span class="fw-normal ms-1" style="color: #5a5c69;" title="{{ v.rotulo }}">· {{ v.rotulo }}: R$ {{ fmt(v.valor) }}</span>{% endfor %}
                             </span>
@@ -109,7 +109,7 @@
                     <div class="col-md-6 col-xl-3">
                         <label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">
                             {{ f.rotulo }}
-                            {% if f.coluna == 'NO_AGRUPAMENTO' %}<i class="fas fa-star text-warning ms-1" title="Filtro principal"></i>{% endif %}
+                            {% if f.coluna == agrup_filtro %}<i class="fas fa-star text-warning ms-1" title="Filtro principal"></i>{% endif %}
                         </label>
                         <div class="dropdown">
                             <button class="form-select form-select-sm text-start js-ignore-loading" type="button"
