@@ -23,6 +23,11 @@ Rotas do módulo FCO (vinculação de contas e SISGEA x Balancete).
    - Mesma regra da SISGEA X BALANCETE: a prévia só aparece se a data dela
      não estiver no histórico; "Guardar FCO" copia a view para a TB042.
 
+1e. Conciliação FCO X BALANCETE
+   - BDG.COR_VW021_FCO_CONCILIACAO_FCOxBALANCETE (só leitura)
+   - Filtros: conta (CO_CONTA + DSC_CONTA), agrupamento, linha do FCO
+     (ID_FCO_LINHA + DSC_LINHA_CONTABIL) e data, quando houver mais de uma.
+
 1c. Vinculação FCO X BALANCETE -> BDG.COR_TB041_FCO_VINC_ITEM_LINHA_CONTA
    - Cada vínculo = agrupamento (COR_TB034) + item (COR_TB036) + linha
      (COR_TB037) + conta contábil. Os nomes vêm das tabelas de parâmetro.
@@ -95,6 +100,7 @@ TB_LINHAS_SISGEA = '[BDG].[COR_TB037_FCO_LINHAS_SISGEA]'
 TB_LINHAS_SISGEA_OBJ = 'BDG.COR_TB037_FCO_LINHAS_SISGEA'
 VW_CAMPOS_SISGEA = '[BDG].[COR_VW014_FCO_CAMPOS_SISGEA]'
 VW_CONC_FCO_SISGEA = '[BDG].[COR_VW013_FCO_CONCILIACAO_FCOxSISGEA]'
+VW_CONC_FCO_BALANCETE = '[BDG].[COR_VW021_FCO_CONCILIACAO_FCOxBALANCETE]'
 TB_CONC_FCO_SISGEA = '[BDG].[COR_TB042_FCO_CONCILIACAO_FCOxSISGEA]'
 TB_BALANCETE = '[BDG].[COR_TB012_BALANCETE]'
 TB_AGRUP_CONTABIL = '[BDG].[COR_TB034_FCO_AGRUPAMENTO_CONTABIL]'
@@ -2742,3 +2748,159 @@ def conciliacao_fco_exportar():
             dt_tabela.strftime('%Y%m%d') if dt_tabela else 'sem_data'),
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
+
+
+
+# =========================================================================
+# CONCILIAÇÃO FCO X BALANCETE (COR_VW021) - só leitura
+# =========================================================================
+#
+# A view é lida UMA vez por requisição; os filtros (conta, agrupamento, linha e
+# data) são aplicados em Python sobre essas linhas, então trocar filtro não
+# reexecuta nada além da própria view.
+
+FB_COLUNAS = ['DT_REFERENCIA', 'CO_CONTA', 'DSC_CONTA', 'AGRUPAMENTO', 'ID_FCO_ITEM',
+              'ID_FCO_LINHA', 'DSC_LINHA_CONTABIL', 'SD_CONTABIL', 'VR_FCO', 'DIF_BALxFCO']
+
+
+def _fb_ler():
+    if getattr(g, '_fb_dados', None) is not None:
+        return g._fb_dados
+    sql = text('SELECT {} FROM {}'.format(', '.join('[{}]'.format(c) for c in FB_COLUNAS), VW_CONC_FCO_BALANCETE))
+    linhas = []
+    for r in db.session.execute(sql).mappings().all():
+        linhas.append({
+            'dt': _para_date(r['DT_REFERENCIA']),
+            'conta': _txt(r['CO_CONTA']), 'dsc_conta': _txt(r['DSC_CONTA']),
+            'agrup': _txt(r['AGRUPAMENTO']),
+            'item': _txt(r['ID_FCO_ITEM']),
+            'linha': _txt(r['ID_FCO_LINHA']), 'dsc_linha': _txt(r['DSC_LINHA_CONTABIL']),
+            'sd_contabil': _dec(r['SD_CONTABIL']), 'vr_fco': _dec(r['VR_FCO']), 'dif': _dec(r['DIF_BALxFCO']),
+        })
+    linhas.sort(key=lambda l: (l['conta'], _chave_ordem(l['agrup']), _chave_ordem(l['item']), _chave_ordem(l['linha'])))
+    g._fb_dados = linhas
+    return linhas
+
+
+def _fb_opcoes(linhas, chave, chave_dsc=None):
+    """Lista de (valor, rótulo); com descrição: 'valor - descrição'."""
+    dsc = {}
+    for l in linhas:
+        v = l[chave]
+        if v not in dsc or (chave_dsc and not dsc[v] and l[chave_dsc]):
+            dsc[v] = l[chave_dsc] if chave_dsc else ''
+    ordem = sorted(dsc, key=_chave_ordem)
+    return [(v, '{} - {}'.format(v, dsc[v]) if dsc[v] else (v or '(vazio)')) for v in ordem]
+
+
+def _fb_filtros():
+    def _lista(nome):
+        valores = []
+        for v in request.args.getlist(nome):
+            v = (v or '').strip()
+            if v and v not in valores:
+                valores.append(v)
+        return valores
+    dt = _para_date(request.args.get('dt')) if request.args.get('dt') else None
+    return dt, _lista('conta'), _lista('agrup'), _lista('linha')
+
+
+def _fb_aplicar(linhas, dt, contas, agrups, linhas_sel):
+    return [l for l in linhas
+            if (dt is None or l['dt'] == dt)
+            and (not contas or l['conta'] in contas)
+            and (not agrups or l['agrup'] in agrups)
+            and (not linhas_sel or l['linha'] in linhas_sel)]
+
+
+def _fb_preparar():
+    """Lê a view, resolve a data (a mais recente por padrão) e aplica os filtros."""
+    dt, contas, agrups, linhas_sel = _fb_filtros()
+    todas = _fb_ler()
+    datas = sorted(set(l['dt'] for l in todas if l['dt']), reverse=True)
+    if dt not in datas:
+        dt = datas[0] if datas else None
+    da_data = [l for l in todas if dt is None or l['dt'] == dt]
+    opc_contas = _fb_opcoes(da_data, 'conta', 'dsc_conta')
+    opc_agrups = _fb_opcoes(da_data, 'agrup')
+    opc_linhas = _fb_opcoes(da_data, 'linha', 'dsc_linha')
+    validos = lambda sel, opc: [v for v in sel if v in set(o[0] for o in opc)]
+    contas, agrups, linhas_sel = validos(contas, opc_contas), validos(agrups, opc_agrups), validos(linhas_sel, opc_linhas)
+    filtradas = _fb_aplicar(da_data, None, contas, agrups, linhas_sel)
+    return {
+        'datas': datas, 'dt': dt, 'contas_sel': contas, 'agrups_sel': agrups, 'linhas_sel': linhas_sel,
+        'opc_contas': opc_contas, 'opc_agrups': opc_agrups, 'opc_linhas': opc_linhas,
+        'linhas': filtradas, 'qtd_total': len(da_data),
+    }
+
+
+@contas_contabeis_bp.route('/conciliacao-fco-balancete')
+@login_required
+@sistema_requerido(SISTEMA)
+def conciliacao_fco_balancete():
+    db.session.expire_all()
+    erro = None
+    try:
+        dados = _fb_preparar()
+    except Exception as e:
+        db.session.rollback()
+        erro = 'Erro ao consultar a view {}: {}'.format(VW_CONC_FCO_BALANCETE, e)
+        dados = {'datas': [], 'dt': None, 'contas_sel': [], 'agrups_sel': [], 'linhas_sel': [],
+                 'opc_contas': [], 'opc_agrups': [], 'opc_linhas': [], 'linhas': [], 'qtd_total': 0}
+    qtd_dif = sum(1 for l in dados['linhas'] if l['dif'])
+    return render_template('contas_contabeis/conciliacao_fco_balancete.html',
+                           d=dados, erro=erro, qtd_dif=qtd_dif, fmt=_fmt_br)
+
+
+@contas_contabeis_bp.route('/conciliacao-fco-balancete/exportar')
+@login_required
+@sistema_requerido(SISTEMA)
+def conciliacao_fco_balancete_exportar():
+    """Excel com as linhas da tela (mesmos filtros)."""
+    d = _fb_preparar()
+    azul = PatternFill('solid', fgColor='224ABE')
+    branco_negrito = Font(bold=True, color='FFFFFF')
+    centro = Alignment(horizontal='center', vertical='center')
+    formato = '#,##0.00;[Red]-#,##0.00'
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'FCO x Balancete'
+    ws.cell(row=1, column=1, value='Conciliação FCO X BALANCETE{}'.format(
+        ' - ' + d['dt'].strftime('%d/%m/%Y') if d['dt'] else '')).font = Font(bold=True, size=13)
+    ws.cell(row=2, column=1, value='Contas: {} | Agrupamentos: {} | Linhas: {}'.format(
+        ', '.join(d['contas_sel']) or 'Todas', ', '.join(d['agrups_sel']) or 'Todos',
+        ', '.join(d['linhas_sel']) or 'Todas')).font = Font(italic=True, color='666666')
+    cab = ['Data', 'Conta', 'Descrição da conta', 'Agrupamento', 'Item FCO', 'Linha FCO',
+           'Descrição da linha', 'Saldo contábil', 'VR FCO', 'Diferença Bal x FCO']
+    for c, nome in enumerate(cab, start=1):
+        cel = ws.cell(row=4, column=c, value=nome)
+        cel.fill, cel.font, cel.alignment = azul, branco_negrito, centro
+    for i, l in enumerate(d['linhas'], start=5):
+        valores = [l['dt'], l['conta'], l['dsc_conta'], _num_excel(l['agrup']), _num_excel(l['item']),
+                   _num_excel(l['linha']), l['dsc_linha'],
+                   float(l['sd_contabil']) if l['sd_contabil'] is not None else None,
+                   float(l['vr_fco']) if l['vr_fco'] is not None else None,
+                   float(l['dif']) if l['dif'] is not None else None]
+        for c, v in enumerate(valores, start=1):
+            cel = ws.cell(row=i, column=c, value=v)
+            if c == 1 and v:
+                cel.number_format = 'DD/MM/YYYY'
+            if c >= 8:
+                cel.number_format = formato
+    if d['linhas']:
+        ws.auto_filter.ref = 'A4:J{}'.format(len(d['linhas']) + 4)
+    ws.freeze_panes = 'A5'
+    for c, larg in enumerate((12, 18, 40, 14, 10, 10, 40, 18, 18, 20), start=1):
+        ws.column_dimensions[get_column_letter(c)].width = larg
+
+    saida = BytesIO()
+    wb.save(saida)
+    saida.seek(0)
+    registrar_log(acao='exportar', entidade='contas_contabeis_conciliacao_fco_balancete',
+                  entidade_id=d['dt'].isoformat() if d['dt'] else '',
+                  descricao='Exportação conciliação FCO X BALANCETE ({} linha(s))'.format(len(d['linhas'])))
+    return send_file(saida, as_attachment=True,
+                     download_name='Conciliacao_FCO_x_Balancete_{}.xlsx'.format(
+                         d['dt'].strftime('%Y%m%d') if d['dt'] else 'sem_data'),
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+
+{% block title %}Conciliação FCO X BALANCETE - FCO{% endblock %}
+
+{% block content %}
+{# Estilos inline: forma confiável de sobrepor o CSS global do portal #}
+{% set cab_secao = "background: linear-gradient(135deg, #4e73df, #224abe); color: #fff; border-radius: 12px 12px 0 0; padding: 0.85rem 1.25rem;" %}
+{% set th_col = "background: #4e73df; color: #fff; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; text-align: center; vertical-align: middle; border: 1px solid #3a5fcd; white-space: nowrap;" %}
+{% set num = "text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;" %}
+{% set rotulo = "font-size: 0.75rem; font-weight: 600; color: #858796; text-transform: uppercase;" %}
+
+{% macro valor(v) -%}
+    {%- if v is none -%}<span class="text-muted">-</span>
+    {%- elif v < 0 -%}<span style="color: #e74a3b;">{{ fmt(v) }}</span>
+    {%- else -%}{{ fmt(v) }}{%- endif -%}
+{%- endmacro %}
+
+{# Filtro com caixas de seleção; opcoes = lista de (valor, rótulo) vinda do back end #}
+{% macro filtro_multi(nome, titulo, opcoes, selecionados, vazio='Todos') -%}
+<label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">{{ titulo }}</label>
+<div class="dropdown">
+    <button class="form-select form-select-sm text-start js-ignore-loading" type="button"
+            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+            style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+        {% if selecionados %}{{ selecionados | join(', ') if selecionados|length <= 3 else (selecionados|length ~ ' selecionados') }}{% else %}{{ vazio }}{% endif %}
+    </button>
+    <div class="dropdown-menu p-2 shadow" style="min-width: 360px;">
+        {% if opcoes|length > 8 %}
+        <input type="text" class="form-control form-control-sm mb-2 js-busca-opcao" placeholder="Pesquisar...">
+        {% endif %}
+        <div class="cc-scroll" style="max-height: 280px; overflow-y: auto;">
+            {% for valor_op, rotulo_op in opcoes %}
+            <div class="form-check mb-1 js-opcao" data-texto="{{ rotulo_op | lower }}">
+                <input class="form-check-input" type="checkbox" name="{{ nome }}" value="{{ valor_op }}"
+                       id="{{ nome }}_{{ loop.index }}" {% if valor_op in selecionados %}checked{% endif %}>
+                <label class="form-check-label" for="{{ nome }}_{{ loop.index }}" style="font-size: 0.85rem;">{{ rotulo_op }}</label>
+            </div>
+            {% else %}
+            <div class="text-muted small px-1">Sem valores.</div>
+            {% endfor %}
+        </div>
+        {% if opcoes %}
+        <hr class="my-2">
+        <div class="d-flex gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill js-ignore-loading js-limpar-opcoes">Limpar</button>
+            <button type="submit" class="btn btn-primary btn-sm flex-fill">Aplicar</button>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{%- endmacro %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <a href="{{ url_for('contas_contabeis.conciliacoes') }}" class="btn-back">
+        <i class="fas fa-arrow-left"></i> Voltar
+    </a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{{ url_for('contas_contabeis.vinculacao_fco_balancete') }}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-sitemap me-1"></i> Vinculação FCO X BALANCETE
+        </a>
+        {% if d.linhas %}
+        {# download: o auto-loading.js não abre o overlay #}
+        <a class="btn btn-success btn-sm js-ignore-loading" download
+           href="{{ url_for('contas_contabeis.conciliacao_fco_balancete_exportar', dt=d.dt.isoformat() if d.dt else '', conta=d.contas_sel, agrup=d.agrups_sel, linha=d.linhas_sel) }}">
+            <i class="fas fa-file-excel me-1"></i> Exportar Excel
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="editais-container fade-in">
+
+    <div class="mb-4">
+        <h1 class="fw-bold header-with-back mb-1">
+            <i class="fas fa-sitemap me-2"></i>FCO X BALANCETE
+        </h1>
+        <p class="text-muted mb-0">Saldo contábil do balancete x VR FCO por conta, agrupamento e linha do FCO</p>
+    </div>
+
+    {% if erro %}<div class="alert alert-danger">{{ erro }}</div>{% endif %}
+
+    <!-- Indicadores -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border-left: 4px solid #4e73df !important;">
+                <div class="card-body py-3">
+                    <div style="{{ rotulo }}">Data de referência</div>
+                    <div style="font-size: 1.4rem; font-weight: 700; color: #5a5c69;">{{ d.dt.strftime('%d/%m/%Y') if d.dt else '-' }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border-left: 4px solid #1cc88a !important;">
+                <div class="card-body py-3">
+                    <div style="{{ rotulo }}">Linhas exibidas</div>
+                    <div style="font-size: 1.4rem; font-weight: 700; color: #5a5c69;">
+                        {{ d.linhas | length | mil }} <span style="font-size: 0.85rem; color: #858796; font-weight: 500;">de {{ d.qtd_total | mil }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border-left: 4px solid #e74a3b !important;">
+                <div class="card-body py-3">
+                    <div style="{{ rotulo }}">Com diferença</div>
+                    <div style="font-size: 1.4rem; font-weight: 700; color: {{ '#e74a3b' if qtd_dif else '#5a5c69' }};">{{ qtd_dif | mil }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4 cc-card-filtros" style="border-radius: 12px; overflow: visible;">
+        <div style="{{ cab_secao }}">
+            <h5 class="mb-0 fw-semibold" style="font-size: 1rem; color: #fff !important;">
+                <i class="fas fa-table me-2"></i>Conciliação FCO X BALANCETE
+            </h5>
+        </div>
+        <div class="card-body" style="padding: 1.25rem;">
+            <form method="get" action="{{ url_for('contas_contabeis.conciliacao_fco_balancete') }}" id="formFiltros" class="row g-3 align-items-end mb-3">
+                {% if d.datas|length > 1 %}
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 0.85rem;">Data de referência</label>
+                    <select name="dt" class="form-select form-select-sm js-filtro">
+                        {% for dt in d.datas %}
+                        <option value="{{ dt.isoformat() }}" {% if dt == d.dt %}selected{% endif %}>{{ dt.strftime('%d/%m/%Y') }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="col-md-4">{{ filtro_multi('conta', 'Conta contábil', d.opc_contas, d.contas_sel, 'Todas') }}</div>
+                <div class="col-md-2">{{ filtro_multi('agrup', 'Agrupamento', d.opc_agrups, d.agrups_sel) }}</div>
+                <div class="col-md-3">{{ filtro_multi('linha', 'Linha do FCO', d.opc_linhas, d.linhas_sel, 'Todas') }}</div>
+                <div class="col-md-1 d-grid">
+                    <a href="{{ url_for('contas_contabeis.conciliacao_fco_balancete') }}" class="btn btn-outline-secondary btn-sm" title="Limpar filtros">
+                        <i class="fas fa-eraser"></i>
+                    </a>
+                </div>
+            </form>
+
+            {% if d.linhas %}
+            <div class="cc-scroll" style="max-height: 640px; overflow: auto; width: 100%; border: 1px solid #e3e6f0; border-radius: 8px;">
+                <table class="table table-sm table-hover mb-0" id="tabFB"
+                       style="font-size: 0.82rem; border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%;">
+                    <thead style="position: sticky; top: 0; z-index: 2;">
+                        {# data-ordenar: clique no título classifica a coluna #}
+                        <tr>
+                            <th style="{{ th_col }} text-align: left;" data-ordenar="0">Conta</th>
+                            <th style="{{ th_col }} text-align: left; min-width: 260px;" data-ordenar="1">Descrição da conta</th>
+                            <th style="{{ th_col }}" data-ordenar="2">Agrupamento</th>
+                            <th style="{{ th_col }}" data-ordenar="3">Item FCO</th>
+                            <th style="{{ th_col }}" data-ordenar="4">Linha FCO</th>
+                            <th style="{{ th_col }} text-align: left; min-width: 240px;" data-ordenar="5">Descrição da linha</th>
+                            <th style="{{ th_col }} min-width: 150px;" data-ordenar="6">Saldo contábil</th>
+                            <th style="{{ th_col }} min-width: 150px;" data-ordenar="7">VR FCO</th>
+                            <th style="{{ th_col }} min-width: 150px; background: #224abe;" data-ordenar="8">Diferença Bal x FCO</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for l in d.linhas %}
+                        <tr data-busca="{{ (l.conta ~ ' ' ~ l.dsc_conta ~ ' ' ~ l.agrup ~ ' ' ~ l.linha ~ ' ' ~ l.dsc_linha) | lower }}">
+                            <td style="font-weight: 600; white-space: nowrap;">{{ l.conta }}</td>
+                            <td style="white-space: nowrap;">{{ l.dsc_conta or '-' }}</td>
+                            <td style="text-align: center;">{{ l.agrup or '-' }}</td>
+                            <td style="text-align: center; color: #858796;">{{ l.item or '-' }}</td>
+                            <td style="text-align: center; color: #858796;">{{ l.linha or '-' }}</td>
+                            <td style="white-space: nowrap;">{{ l.dsc_linha or '-' }}</td>
+                            <td style="{{ num }}" data-filtro="{{ fmt(l.sd_contabil) if l.sd_contabil is not none else '' }}">{{ valor(l.sd_contabil) }}</td>
+                            <td style="{{ num }}" data-filtro="{{ fmt(l.vr_fco) if l.vr_fco is not none else '' }}">{{ valor(l.vr_fco) }}</td>
+                            <td style="{{ num }} background: #f3f5fc; font-weight: 700;" data-filtro="{{ fmt(l.dif) if l.dif is not none else '' }}">{{ valor(l.dif) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="text-muted mt-2" style="font-size: 0.78rem;">
+                Diferença = coluna DIF_BALxFCO da view. Clique no título de uma coluna para classificar.
+            </div>
+            {% else %}
+            <div class="text-center text-muted py-4">
+                <i class="fas fa-inbox fa-2x mb-2 d-block"></i>
+                {% if d.qtd_total %}Nenhuma linha para os filtros escolhidos.{% else %}A view não retornou nenhuma linha.{% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+    /* O style.css global deixa todo .card com overflow: hidden e sobe o card no hover */
+    .cc-card-filtros { overflow: visible !important; position: relative; z-index: 20; }
+    .cc-card-filtros:hover { transform: none !important; }
+    .cc-card-filtros .dropdown-menu { z-index: 1060; }
+    .cc-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .cc-scroll::-webkit-scrollbar-thumb { background: #b7c3e8; border-radius: 6px; }
+    .cc-scroll::-webkit-scrollbar-track { background: #f1f3f9; }
+</style>
+{{ super() }}
+<script src="{{ url_for('static', filename='js/filtro-tabela.js') }}"></script>
+<script>
+(function () {
+    const form = document.getElementById('formFiltros');
+    // Trocar a data recarrega a tela (os outros filtros são limpos, porque as opções mudam)
+    document.querySelectorAll('.js-filtro').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            form.querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.disabled = true; });
+            form.submit();
+        });
+    });
+    // Pesquisa dentro das listas de opções
+    document.querySelectorAll('.js-busca-opcao').forEach(function (campo) {
+        campo.addEventListener('input', function () {
+            const termo = campo.value.trim().toLowerCase();
+            campo.closest('.dropdown-menu').querySelectorAll('.js-opcao').forEach(function (div) {
+                div.style.display = !termo || div.getAttribute('data-texto').indexOf(termo) !== -1 ? '' : 'none';
+            });
+        });
+    });
+    // "Limpar" de cada lista desmarca as caixas daquele filtro e aplica
+    document.querySelectorAll('.js-limpar-opcoes').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            btn.closest('.dropdown-menu').querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+            form.submit();
+        });
+    });
+    // Classificação por coluna (setinhas nos títulos)
+    if (document.getElementById('tabFB')) {
+        CCFiltroTabela.iniciar({tabela: 'tabFB'});
+    }
+})();
+</script>
+{% endblock %}

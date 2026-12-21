@@ -11,7 +11,7 @@
 
 <div class="central-panel mt-3 fade-in">
     <h1>Conciliações</h1>
-    <p class="text-secondary">Conciliações do FCO: SISGEA X BALANCETE e SISGEA X FCO</p>
+    <p class="text-secondary">Conciliações do FCO: SISGEA X BALANCETE, SISGEA X FCO e FCO X BALANCETE</p>
 
     <div class="row g-4 mt-4 justify-content-center fco-grid">
         <!-- SISGEA X BALANCETE (COR_VW004 / COR_TB032) -->
@@ -51,6 +51,27 @@
                     <div class="mt-auto">
                         <a href="{{ url_for('contas_contabeis.conciliacao_fco') }}" class="btn btn-access btn-fco">
                             <i class="fas fa-project-diagram me-2"></i>Acessar
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FCO X BALANCETE (COR_VW021) -->
+        <div class="col-md-6">
+            <div class="card home-card shadow h-100">
+                <div class="card-body text-center p-4 d-flex flex-column">
+                    <div class="system-icon mx-auto mb-4" style="background-color: #1cc88a;">
+                        <i class="fas fa-sitemap"></i>
+                    </div>
+                    <h3 class="system-title mb-3">FCO X BALANCETE</h3>
+                    <p class="text-muted mb-3">
+                        Saldo contábil do balancete x VR FCO por conta, agrupamento e linha do FCO.
+                    </p>
+                    <div class="fco-badges mb-4"></div>
+                    <div class="mt-auto">
+                        <a href="{{ url_for('contas_contabeis.conciliacao_fco_balancete') }}" class="btn btn-access btn-fco">
+                            <i class="fas fa-sitemap me-2"></i>Acessar
                         </a>
                     </div>
                 </div>
