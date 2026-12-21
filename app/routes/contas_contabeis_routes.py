@@ -2871,13 +2871,13 @@ def conciliacao_fco_balancete_exportar():
     ws.cell(row=2, column=1, value='Contas: {} | Agrupamentos: {} | Linhas: {}'.format(
         ', '.join(d['contas_sel']) or 'Todas', ', '.join(d['agrups_sel']) or 'Todos',
         ', '.join(d['linhas_sel']) or 'Todas')).font = Font(italic=True, color='666666')
-    cab = ['Data', 'Conta', 'Descrição da conta', 'Agrupamento', 'Item FCO', 'Linha FCO',
+    cab = ['Data', 'Conta', 'Descrição da conta', 'Agrupamento', 'Linha FCO',
            'Descrição da linha', 'Saldo contábil', 'VR FCO', 'Diferença Bal x FCO']
     for c, nome in enumerate(cab, start=1):
         cel = ws.cell(row=4, column=c, value=nome)
         cel.fill, cel.font, cel.alignment = azul, branco_negrito, centro
     for i, l in enumerate(d['linhas'], start=5):
-        valores = [l['dt'], l['conta'], l['dsc_conta'], _num_excel(l['agrup']), _num_excel(l['item']),
+        valores = [l['dt'], l['conta'], l['dsc_conta'], _num_excel(l['agrup']),
                    _num_excel(l['linha']), l['dsc_linha'],
                    float(l['sd_contabil']) if l['sd_contabil'] is not None else None,
                    float(l['vr_fco']) if l['vr_fco'] is not None else None,
@@ -2886,12 +2886,12 @@ def conciliacao_fco_balancete_exportar():
             cel = ws.cell(row=i, column=c, value=v)
             if c == 1 and v:
                 cel.number_format = 'DD/MM/YYYY'
-            if c >= 8:
+            if c >= 7:
                 cel.number_format = formato
     if d['linhas']:
-        ws.auto_filter.ref = 'A4:J{}'.format(len(d['linhas']) + 4)
+        ws.auto_filter.ref = 'A4:I{}'.format(len(d['linhas']) + 4)
     ws.freeze_panes = 'A5'
-    for c, larg in enumerate((12, 18, 40, 14, 10, 10, 40, 18, 18, 20), start=1):
+    for c, larg in enumerate((12, 18, 40, 14, 10, 40, 18, 18, 20), start=1):
         ws.column_dimensions[get_column_letter(c)].width = larg
 
     saida = BytesIO()
