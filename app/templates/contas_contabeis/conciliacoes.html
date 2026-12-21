@@ -85,7 +85,8 @@
     /* inline-flex + justify-content: center → ícone e texto centralizados
        (o custom.css aplica inline-flex alinhado à esquerda em .d-flex .btn) */
     .btn-fco {
-        width: 200px;
+        width: 100%;
+        max-width: 200px;   /* nunca passa da largura do card */
         padding: 12px 0;
         font-size: 1rem;
         font-weight: 500;
