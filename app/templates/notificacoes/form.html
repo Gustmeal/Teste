@@ -1,101 +1,158 @@
 {% extends "base.html" %}
 
-{% block title %}{{ 'Editar' if notificacao else 'Nova' }} Notificação - Portal GEINC{% endblock %}
+{% block title %}{{ 'Editar' if id else 'Nova' }} Notificação - Portal GEINC{% endblock %}
+
+{% macro periodo(inicio, fim) %}
+<div class="row g-2 mb-2 js-periodo">
+    <div class="col-md-5">
+        <label class="form-label">Início</label>
+        <input type="datetime-local" class="form-control" name="dt_inicio" value="{{ inicio.strftime('%Y-%m-%dT%H:%M') if inicio else '' }}">
+    </div>
+    <div class="col-md-5">
+        <label class="form-label">Fim</label>
+        <input type="datetime-local" class="form-control" name="dt_fim" value="{{ fim.strftime('%Y-%m-%dT%H:%M') if fim else '' }}">
+    </div>
+    <div class="col-md-2 d-flex align-items-end">
+        <button type="button" class="btn btn-outline-danger w-100 js-ignore-loading js-remover-periodo">Remover</button>
+    </div>
+</div>
+{% endmacro %}
 
 {% block content %}
 <div class="container mt-4">
     <div class="row justify-content-center">
-        <div class="col-lg-8">
+        <div class="col-lg-9">
             <div class="card shadow">
                 <div class="card-header bg-primary text-white">
-                    <h4 class="mb-0">
-                        <i class="fas fa-bell"></i>
-                        {{ 'Editar' if notificacao else 'Nova' }} Notificação
-                    </h4>
+                    <h4 class="mb-0"><i class="fas fa-bell"></i> {{ 'Editar' if id else 'Nova' }} Notificação</h4>
                 </div>
                 <div class="card-body">
-                    <form method="POST">
+                    {% if not avancado %}
+                    <div class="alert alert-warning">
+                        Modo básico: público-alvo, vários períodos, confirmação e modelos dependem do script
+                        <code>app/sql/notificacoes.sql</code>.
+                    </div>
+                    {% endif %}
+
+                    <form method="POST" id="formAviso">
+                        {% if avancado %}
                         <div class="mb-3">
-                            <label class="form-label">Título <span class="text-danger">*</span></label>
-                            <input type="text"
-                                   class="form-control"
-                                   name="titulo"
-                                   value="{{ notificacao.TITULO if notificacao else '' }}"
-                                   required
-                                   maxlength="200">
+                            <label class="form-label" for="modelo">Usar um modelo</label>
+                            <div class="d-flex gap-2">
+                                <select class="form-select" id="modelo"><option value="">Selecione...</option></select>
+                                <button type="button" class="btn btn-outline-danger js-ignore-loading" id="excluirModelo" title="Excluir o modelo selecionado" disabled>
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <div class="mb-3">
+                            <label class="form-label" for="titulo">Título <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="titulo" name="titulo" value="{{ aviso.titulo if aviso else '' }}" required maxlength="200">
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label">Mensagem <span class="text-danger">*</span></label>
-                            <textarea class="form-control"
-                                      name="mensagem"
-                                      rows="6"
-                                      required>{{ notificacao.MENSAGEM if notificacao else '' }}</textarea>
-                            <small class="text-muted">Suporta HTML básico (negrito, itálico, quebras de linha)</small>
+                            <label class="form-label" for="mensagem">Mensagem <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="mensagem" name="mensagem" rows="8" required>{{ aviso.mensagem if aviso else '' }}</textarea>
+                            <small class="text-muted">
+                                As quebras de linha são mantidas e os endereços http viram links.
+                                Para destacar, use &lt;b&gt;negrito&lt;/b&gt; ou &lt;i&gt;itálico&lt;/i&gt;.
+                            </small>
                         </div>
 
                         <div class="row">
                             <div class="col-md-6 mb-3">
-                                <label class="form-label">Tipo de Exibição</label>
-                                <select class="form-select" name="tipo">
-                                    <option value="modal" {{ 'selected' if notificacao and notificacao.TIPO == 'modal' else '' }}>
-                                        Modal (Pop-up)
-                                    </option>
-                                    <option value="banner" {{ 'selected' if notificacao and notificacao.TIPO == 'banner' else '' }}>
-                                        Banner (Topo fixo)
-                                    </option>
+                                <label class="form-label" for="tipo">Tipo de exibição</label>
+                                <select class="form-select" id="tipo" name="tipo">
+                                    <option value="modal">Modal (janela no centro)</option>
+                                    <option value="banner" {{ 'selected' if aviso and aviso.tipo == 'banner' }}>Banner (faixa no topo)</option>
                                 </select>
                             </div>
-
                             <div class="col-md-6 mb-3">
-                                <label class="form-label">Prioridade</label>
-                                <select class="form-select" name="prioridade">
-                                    <option value="normal" {{ 'selected' if notificacao and notificacao.PRIORIDADE == 'normal' else '' }}>
-                                        Normal
-                                    </option>
-                                    <option value="alta" {{ 'selected' if notificacao and notificacao.PRIORIDADE == 'alta' else '' }}>
-                                        Alta
-                                    </option>
-                                    <option value="urgente" {{ 'selected' if notificacao and notificacao.PRIORIDADE == 'urgente' else '' }}>
-                                        Urgente
-                                    </option>
+                                <label class="form-label" for="prioridade">Prioridade</label>
+                                <select class="form-select" id="prioridade" name="prioridade">
+                                    <option value="normal">Normal</option>
+                                    <option value="alta" {{ 'selected' if aviso and aviso.prioridade == 'alta' }}>Alta</option>
+                                    <option value="urgente" {{ 'selected' if aviso and aviso.prioridade == 'urgente' }}>Urgente (abre mesmo com a página em uso)</option>
                                 </select>
                             </div>
                         </div>
 
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Data/Hora Início (Opcional)</label>
-                                <input type="datetime-local"
-                                       class="form-control"
-                                       name="dt_inicio"
-                                       value="{{ notificacao.DT_INICIO.strftime('%Y-%m-%dT%H:%M') if notificacao and notificacao.DT_INICIO else '' }}">
-                                <small class="text-muted">Deixe vazio para exibir imediatamente</small>
-                            </div>
+                        <h6 class="mt-2">Período de exibição <small class="text-muted">(horário de Brasília)</small></h6>
+                        <div id="periodos">
+                            {% for inicio, fim in (aviso.periodos if aviso and aviso.periodos else [(none, none)]) %}
+                            {{ periodo(inicio, fim) }}
+                            {% endfor %}
+                        </div>
+                        <template id="periodoVazio">{{ periodo(none, none) }}</template>
+                        {% if avancado %}
+                        <button type="button" class="btn btn-sm btn-outline-primary js-ignore-loading" id="novoPeriodo">
+                            <i class="fas fa-plus"></i> Adicionar período
+                        </button>
+                        {% endif %}
+                        <p class="small text-muted mt-2">
+                            Início vazio exibe já; fim vazio não expira.
+                            {% if avancado %}Com mais de um período, o aviso reaparece no começo de cada um, mesmo para quem já leu.{% endif %}
+                        </p>
 
+                        {% if avancado %}
+                        <h6 class="mt-4">Quem recebe</h6>
+                        {% set publico = aviso.publico if aviso else [] %}
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="destino" id="destinoTodos" value="todos" {{ 'checked' if not publico }}>
+                            <label class="form-check-label" for="destinoTodos">Todos os usuários</label>
+                        </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="destino" id="destinoEspecifico" value="especifico" {{ 'checked' if publico }}>
+                            <label class="form-check-label" for="destinoEspecifico">Público específico</label>
+                        </div>
+                        <div id="publico" class="row mt-2" {{ 'hidden' if not publico }}>
+                            <p class="small text-muted mb-2">Recebe quem atender a qualquer uma das opções marcadas.</p>
+                            {% for tipo, nome, opcoes in grupos %}
                             <div class="col-md-6 mb-3">
-                                <label class="form-label">Data/Hora Fim (Opcional)</label>
-                                <input type="datetime-local"
-                                       class="form-control"
-                                       name="dt_fim"
-                                       value="{{ notificacao.DT_FIM.strftime('%Y-%m-%dT%H:%M') if notificacao and notificacao.DT_FIM else '' }}">
-                                <small class="text-muted">Deixe vazio para sem data de expiração</small>
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                    <strong>{{ nome }}</strong>
+                                    <input type="search" class="form-control form-control-sm w-50 js-filtro" placeholder="Filtrar" aria-label="Filtrar {{ nome }}">
+                                </div>
+                                <div class="aviso-lista-opcoes">
+                                    {% for valor, rotulo in opcoes %}
+                                    <label class="d-block">
+                                        <input type="checkbox" name="publico_{{ tipo | lower }}" value="{{ valor }}" {{ 'checked' if (tipo, valor) in publico }}>
+                                        {{ rotulo }}
+                                    </label>
+                                    {% else %}
+                                    <span class="text-muted">Nenhuma opção.</span>
+                                    {% endfor %}
+                                </div>
                             </div>
+                            {% endfor %}
                         </div>
 
-                        <div class="alert alert-info">
-                            <i class="fas fa-info-circle"></i>
-                            <strong>Dica:</strong> A notificação será exibida apenas para usuários que ainda não a visualizaram
-                            e que estejam dentro do período definido (se houver).
+                        <h6 class="mt-4">Opções</h6>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="confirmar" id="confirmar" value="1" {{ 'checked' if aviso and aviso.confirmar }}>
+                            <label class="form-check-label" for="confirmar">Exigir ciência (sem X, só fecha em "Li e estou ciente")</label>
                         </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="login" id="login" value="1" {{ 'checked' if aviso and aviso.login }}>
+                            <label class="form-check-label" for="login">Mostrar também na tela de login (qualquer pessoa verá, sem entrar)</label>
+                        </div>
+                        {% if id %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="reler" id="reler" value="1">
+                            <label class="form-check-label" for="reler">Pedir nova leitura (reaparece para quem já leu)</label>
+                        </div>
+                        {% endif %}
+                        {% endif %}
 
-                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
-                            <a href="{{ url_for('notificacoes.index') }}" class="btn btn-secondary">
-                                <i class="fas fa-times"></i> Cancelar
-                            </a>
-                            <button type="submit" class="btn btn-success">
-                                <i class="fas fa-save"></i> {{ 'Atualizar' if notificacao else 'Criar' }} Notificação
-                            </button>
+                        <div class="d-flex flex-wrap gap-2 justify-content-end mt-4">
+                            {% if avancado %}
+                            <button type="button" class="btn btn-outline-secondary js-ignore-loading" id="salvarModelo">Salvar como modelo</button>
+                            {% endif %}
+                            <button type="button" class="btn btn-outline-primary js-ignore-loading" id="previa"><i class="fas fa-eye"></i> Pré-visualizar</button>
+                            <a href="{{ url_for('notificacoes.index') }}" class="btn btn-secondary">Cancelar</a>
+                            <button type="submit" class="btn btn-success"><i class="fas fa-save"></i> {{ 'Salvar' if id else 'Publicar' }}</button>
                         </div>
                     </form>
                 </div>
@@ -103,4 +160,100 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script type="application/json" id="dadosModelos">{{ modelos | tojson }}</script>
+<script>
+(function () {
+    var form = document.getElementById('formAviso');
+    var periodos = document.getElementById('periodos');
+    var modelos = JSON.parse(document.getElementById('dadosModelos').textContent);
+
+    function enviar(url, dados) {
+        return fetch(url, { method: 'POST', body: dados, headers: { 'X-Silent-Request': 'true' } })
+            .then(function (r) { return r.json(); });
+    }
+    function falhou() { alert('Não foi possível concluir. Tente novamente.'); }
+
+    // Períodos
+    periodos.addEventListener('click', function (ev) {
+        var b = ev.target.closest('.js-remover-periodo');
+        if (!b) { return; }
+        var linha = b.closest('.js-periodo');
+        if (periodos.children.length > 1) { linha.remove(); }
+        else { linha.querySelectorAll('input').forEach(function (i) { i.value = ''; }); }
+    });
+
+    // Pré-visualização
+    document.getElementById('previa').addEventListener('click', function () {
+        enviar('{{ url_for("notificacoes.previa") }}', new FormData(form))
+            .then(window.AvisosPortal.previa).catch(falhou);
+    });
+
+    {% if avancado %}
+    document.getElementById('novoPeriodo').addEventListener('click', function () {
+        periodos.appendChild(document.getElementById('periodoVazio').content.cloneNode(true));
+    });
+
+    // Público-alvo
+    form.querySelectorAll('[name="destino"]').forEach(function (r) {
+        r.addEventListener('change', function () {
+            document.getElementById('publico').hidden = !document.getElementById('destinoEspecifico').checked;
+        });
+    });
+    form.querySelectorAll('.js-filtro').forEach(function (campo) {
+        campo.addEventListener('input', function () {
+            var termo = campo.value.toLowerCase();
+            campo.closest('.col-md-6').querySelectorAll('label').forEach(function (l) {
+                l.classList.toggle('d-block', l.textContent.toLowerCase().indexOf(termo) >= 0);
+                l.classList.toggle('d-none', l.textContent.toLowerCase().indexOf(termo) < 0);
+            });
+        });
+        campo.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); } });
+    });
+
+    // Modelos
+    var seletor = document.getElementById('modelo');
+    var excluir = document.getElementById('excluirModelo');
+    function listarModelos() {
+        seletor.length = 1;
+        modelos.forEach(function (m) { seletor.add(new Option(m.nome, m.id)); });
+        excluir.disabled = true;
+    }
+    seletor.addEventListener('change', function () {
+        var m = modelos.find(function (x) { return String(x.id) === seletor.value; });
+        excluir.disabled = !m;
+        if (!m) { return; }
+        if (form.mensagem.value.trim() && !confirm('Substituir o título e a mensagem atuais pelo modelo?')) { return; }
+        form.titulo.value = m.titulo;
+        form.mensagem.value = m.mensagem;
+        form.tipo.value = m.tipo;
+        form.prioridade.value = m.prioridade;
+    });
+    excluir.addEventListener('click', function () {
+        var id = seletor.value;
+        if (!id || !confirm('Excluir este modelo?')) { return; }
+        enviar('{{ url_for("notificacoes.excluir_modelo", id=0) }}'.replace(/0$/, id)).then(function (r) {
+            if (!r.success) { alert(r.message); return; }
+            modelos = modelos.filter(function (m) { return String(m.id) !== id; });
+            listarModelos();
+        }).catch(falhou);
+    });
+    document.getElementById('salvarModelo').addEventListener('click', function () {
+        var nome = prompt('Nome do modelo:');
+        if (!nome) { return; }
+        var dados = new FormData(form);
+        dados.append('nome_modelo', nome);
+        enviar('{{ url_for("notificacoes.salvar_modelo") }}', dados).then(function (r) {
+            if (!r.success) { alert(r.message); return; }
+            modelos.push(r.modelo);
+            listarModelos();
+            alert('Modelo salvo.');
+        }).catch(falhou);
+    });
+    listarModelos();
+    {% endif %}
+})();
+</script>
 {% endblock %}

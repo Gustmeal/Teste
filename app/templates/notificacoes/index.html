@@ -4,110 +4,89 @@
 
 {% block content %}
 <div class="container-fluid mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2><i class="fas fa-bell"></i> Gerenciar Notificações</h2>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <h2 class="mb-0"><i class="fas fa-bell"></i> Gerenciar Notificações</h2>
         <a href="{{ url_for('notificacoes.nova') }}" class="btn btn-success">
             <i class="fas fa-plus"></i> Nova Notificação
         </a>
     </div>
 
-    {% if notificacoes %}
+    {% if not avancado %}
+    <div class="alert alert-warning">
+        <strong>Modo básico.</strong> As tabelas de público-alvo, períodos e modelos não puderam ser criadas.
+        Execute o script <code>app/sql/notificacoes.sql</code> no SQL Server e recarregue esta página.
+    </div>
+    {% endif %}
+
+    {% if avisos %}
     <div class="card shadow">
         <div class="card-body">
             <div class="table-responsive">
-                <table class="table table-hover">
+                <table class="table table-hover align-middle">
                     <thead class="table-light">
                         <tr>
                             <th>ID</th>
-                            <th>Título</th>
-                            <th>Tipo</th>
-                            <th>Prioridade</th>
-                            <th>Status</th>
-                            <th>Visualizações</th>
+                            <th>Aviso</th>
+                            <th>Exibição</th>
+                            <th>Situação</th>
+                            <th>Público</th>
+                            <th>Leituras</th>
                             <th>Período</th>
-                            <th>Criado Por</th>
+                            <th>Criado por</th>
                             <th>Ações</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for notif in notificacoes %}
+                        {% for aviso in avisos %}
                         <tr>
-                            <td>{{ notif.ID }}</td>
+                            <td>{{ aviso.id }}</td>
                             <td>
-                                <strong>{{ notif.TITULO }}</strong>
-                                <br>
-                                <small class="text-muted">{{ notif.MENSAGEM[:50] }}...</small>
+                                <strong>{{ aviso.titulo }}</strong><br>
+                                <small class="text-muted">{{ aviso.html | replace('<br>', ' ') | striptags | truncate(70) }}</small>
                             </td>
                             <td>
-                                {% if notif.TIPO == 'modal' %}
-                                <span class="badge bg-primary">Modal</span>
-                                {% else %}
-                                <span class="badge bg-info">Banner</span>
-                                {% endif %}
+                                {{ 'Banner' if aviso.tipo == 'banner' else 'Modal' }}<br>
+                                <span class="badge bg-{{ {'urgente': 'danger', 'alta': 'warning text-dark'}.get(aviso.prioridade, 'secondary') }}">{{ aviso.prioridade | capitalize }}</span>
+                                {% if aviso.confirmar %}<br><small class="text-muted">Exige ciência</small>{% endif %}
+                                {% if aviso.login %}<br><small class="text-muted">Tela de login</small>{% endif %}
                             </td>
                             <td>
-                                {% if notif.PRIORIDADE == 'urgente' %}
-                                <span class="badge bg-danger">Urgente</span>
-                                {% elif notif.PRIORIDADE == 'alta' %}
-                                <span class="badge bg-warning">Alta</span>
-                                {% else %}
-                                <span class="badge bg-secondary">Normal</span>
-                                {% endif %}
+                                <span class="badge bg-{{ {'No ar': 'success', 'Agendada': 'primary', 'Aguardando próximo período': 'primary'}.get(aviso.situacao, 'secondary') }}">{{ aviso.situacao }}</span>
                             </td>
+                            <td>{{ 'Específico' if aviso.publico else 'Todos' }}<br><small class="text-muted">{{ aviso.total_publico }} usuários</small></td>
                             <td>
-                                {% if notif.ATIVO %}
-                                <span class="badge bg-success">Ativa</span>
-                                {% else %}
-                                <span class="badge bg-secondary">Inativa</span>
-                                {% endif %}
-                            </td>
-                            <td>
-                                <a href="{{ url_for('notificacoes.visualizacoes', id=notif.ID) }}"
-                                   class="text-decoration-none">
-                                    {{ notif.total_visualizacoes }} usuários
-                                    <br>
-                                    <small class="text-muted">{{ "%.1f"|format(notif.percentual_visualizacao) }}%</small>
-                                </a>
+                                <a href="{{ url_for('notificacoes.visualizacoes', id=aviso.id) }}" title="Ver quem leu e quem não leu">
+                                    {{ aviso.total_lidas }} de {{ aviso.total_publico }}</a><br>
+                                <small class="text-muted">{{ ('%.1f' | format(aviso.percentual)) | replace('.', ',') }}%</small>
                             </td>
                             <td>
                                 <small>
-                                    {% if notif.DT_INICIO %}
-                                    De: {{ notif.DT_INICIO.strftime('%d/%m/%Y %H:%M') }}<br>
-                                    {% endif %}
-                                    {% if notif.DT_FIM %}
-                                    Até: {{ notif.DT_FIM.strftime('%d/%m/%Y %H:%M') }}
-                                    {% endif %}
-                                    {% if not notif.DT_INICIO and not notif.DT_FIM %}
-                                    Sem período definido
-                                    {% endif %}
+                                {% for inicio, fim in aviso.periodos %}
+                                    {% if inicio %}De {{ inicio.strftime('%d/%m/%Y %H:%M') }}{% endif %}
+                                    {% if fim %}{{ 'até' if inicio else 'Até' }} {{ fim.strftime('%d/%m/%Y %H:%M') }}{% endif %}
+                                    {% if not inicio and not fim %}Sem período definido{% endif %}
+                                    {% if not loop.last %}<br>{% endif %}
+                                {% endfor %}
                                 </small>
                             </td>
                             <td>
-                                {{ notif.criador.NOME }}<br>
-                                <small class="text-muted">{{ notif.CREATED_AT.strftime('%d/%m/%Y') }}</small>
+                                {{ aviso.autor }}<br>
+                                <small class="text-muted">{{ aviso.criado_em.strftime('%d/%m/%Y') if aviso.criado_em else '' }}</small>
                             </td>
                             <td>
-                                <div class="btn-group btn-group-sm" role="group">
-                                    <a href="{{ url_for('notificacoes.editar', id=notif.ID) }}"
-                                       class="btn btn-outline-primary" title="Editar">
+                                <div class="d-flex gap-1">
+                                    <a href="{{ url_for('notificacoes.editar', id=aviso.id) }}" class="btn btn-sm btn-outline-primary" title="Editar">
                                         <i class="fas fa-edit"></i>
                                     </a>
-
-                                    <form method="POST"
-                                          action="{{ url_for('notificacoes.alternar_status', id=notif.ID) }}"
-                                          style="display: inline;">
-                                        <button type="submit"
-                                                class="btn btn-outline-{{ 'secondary' if notif.ATIVO else 'success' }}"
-                                                title="{{ 'Desativar' if notif.ATIVO else 'Ativar' }}">
-                                            <i class="fas fa-{{ 'toggle-on' if notif.ATIVO else 'toggle-off' }}"></i>
+                                    <form method="POST" action="{{ url_for('notificacoes.alternar_status', id=aviso.id) }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-{{ 'secondary' if aviso.ativo else 'success' }}"
+                                                title="{{ 'Desativar' if aviso.ativo else 'Ativar' }}">
+                                            <i class="fas fa-{{ 'toggle-on' if aviso.ativo else 'toggle-off' }}"></i>
                                         </button>
                                     </form>
-
-                                    <form method="POST"
-                                          action="{{ url_for('notificacoes.excluir', id=notif.ID) }}"
-                                          onsubmit="return confirm('Confirma exclusão?')"
-                                          style="display: inline;">
-                                        <button type="submit" class="btn btn-outline-danger" title="Excluir">
+                                    <form method="POST" action="{{ url_for('notificacoes.excluir', id=aviso.id) }}"
+                                          onsubmit="return confirm('Confirma a exclusão deste aviso?')">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir">
                                             <i class="fas fa-trash"></i>
                                         </button>
                                     </form>

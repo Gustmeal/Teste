@@ -177,6 +177,11 @@ def create_app():
     from app.routes.notificacoes_routes import notificacoes_bp
     app.register_blueprint(notificacoes_bp)
 
+    # Tabelas extras das notificações (sem permissão para criar, o módulo segue no modo básico)
+    from app.utils.notificacoes import preparar_tabelas
+    with app.app_context():
+        preparar_tabelas()
+
     from app.routes.custo_oportunidade_routes import custo_oportunidade_bp
     app.register_blueprint(custo_oportunidade_bp)
 

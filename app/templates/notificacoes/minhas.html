@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Meus avisos - Portal GEINC{% endblock %}
+
+{% block content %}
+<div class="mt-4">
+    <h2 class="mb-4"><i class="fas fa-bell"></i> Meus avisos</h2>
+
+    {% for aviso in avisos %}
+    <div class="aviso-banner aviso-{{ aviso.prioridade }}">
+        <div class="aviso-banner-corpo">
+            <div class="aviso-titulo"><i class="fas fa-bell"></i><span>{{ aviso.titulo }}</span></div>
+            <small>
+                {{ aviso.criado_em.strftime('%d/%m/%Y') if aviso.criado_em else '' }}
+                {% if not aviso.no_ar %}• Encerrado{% endif %}
+                <span class="js-lido" data-chave="{{ aviso.chave }}">{% if aviso.lida_em %}• Lido em {{ aviso.lida_em.strftime('%d/%m/%Y %H:%M') }}{% endif %}</span>
+            </small>
+            <div class="aviso-mensagem mt-2">{{ aviso.mensagem | html_aviso }}</div>
+        </div>
+        {% if aviso.pendente %}
+        <button type="button" class="aviso-ok js-ignore-loading js-marcar" data-id="{{ aviso.id }}" data-chave="{{ aviso.chave }}">
+            {{ 'Li e estou ciente' if aviso.confirmar else 'Marcar como lido' }}
+        </button>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="alert alert-info"><i class="fas fa-info-circle"></i> Nenhum aviso publicado para você até agora.</div>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.querySelectorAll('.js-marcar').forEach(function (b) {
+        b.addEventListener('click', function () {
+            window.AvisosPortal.concluir(b.dataset.id, b.dataset.chave);
+        });
+    });
+    // Vale também para o aviso fechado pelo modal ou pelo banner nesta mesma página
+    document.addEventListener('aviso-lido', function (ev) {
+        document.querySelectorAll('.js-marcar').forEach(function (b) {
+            if (b.dataset.chave === ev.detail) { b.remove(); }
+        });
+        document.querySelectorAll('.js-lido').forEach(function (e) {
+            if (e.dataset.chave === ev.detail) { e.textContent = '• Lido agora'; }
+        });
+    });
+</script>
+{% endblock %}
