@@ -66,6 +66,7 @@ def create_app():
         from app.models.auditoria_v2 import (AudRequisicao, AudAlteracao, AudAlteracaoCampo,
                                              AudComandoSql, AudEvento, AudAplicativo, AudConfig,
                                              AudTempoProcesso)
+        from app.models.config_movimentacao_imovel import ConfigMovimentacaoImovel
 
         db.create_all()
 

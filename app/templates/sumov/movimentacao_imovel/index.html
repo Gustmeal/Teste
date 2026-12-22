@@ -13,6 +13,25 @@
             <i class="fas fa-exchange-alt text-primary me-2"></i> Movimentação de Imóvel
         </h1>
         <div class="d-flex gap-2">
+            {% if pode_liberar_geimo %}
+            <!-- Liberação provisória dos campos da GEIMO (somente admin e moderador) -->
+            <form method="POST" class="m-0"
+                  action="{{ url_for('sumov.movimentacao_imovel_liberacao_geimo') }}">
+                {% if liberacao_geimo.ativa %}
+                <input type="hidden" name="situacao" value="bloquear">
+                <button type="submit" class="btn btn-danger"
+                        title="Liberado por {{ liberacao_geimo.usuario }} em {{ liberacao_geimo.data }}. Clique para voltar à regra normal.">
+                    <i class="fas fa-lock me-2"></i>Encerrar liberação GEIMO
+                </button>
+                {% else %}
+                <input type="hidden" name="situacao" value="liberar">
+                <button type="submit" class="btn btn-warning"
+                        title="Libera provisoriamente os campos da GEIMO para todos os usuários.">
+                    <i class="fas fa-lock-open me-2"></i>Liberar campos GEIMO
+                </button>
+                {% endif %}
+            </form>
+            {% endif %}
             <a href="{{ url_for('sumov.movimentacao_imovel_responsavel_cobranca') }}" class="btn btn-primary">
                 <i class="fas fa-stopwatch me-2"></i>Gestão SUMOV
             </a>

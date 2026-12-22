@@ -24,6 +24,7 @@ from datetime import datetime
 from decimal import Decimal
 from app.models.ans_apuracao import AnsApuracao, AnsItensFaturamento
 from app.models.usuario import Empregado, Usuario
+from app.models.config_movimentacao_imovel import ConfigMovimentacaoImovel
 
 sumov_bp = Blueprint('sumov', __name__, url_prefix='/sumov')
 
@@ -5611,12 +5612,35 @@ def _pode_editar_envio_sumov_geimo():
     return 'SUPERINTENDENTE' in cargo and area == 'SUMOV'
 
 
+def _liberacao_geimo():
+    """
+    Situação da liberação provisória dos campos da GEIMO (MOV_TB063).
+    Se a consulta falhar, considera NÃO liberado (vale a regra normal).
+    """
+    try:
+        reg = ConfigMovimentacaoImovel.obter_liberacao_geimo()
+        return {
+            'ativa': bool(reg and (reg.VALOR or '').strip().upper() == 'S'),
+            'usuario': (reg.USUARIO_NOME or '') if reg else '',
+            'data': reg.DT_UPDATE.strftime('%d/%m/%Y %H:%M') if reg and reg.DT_UPDATE else ''
+        }
+    except Exception as e:
+        db.session.rollback()
+        print(f"Erro ao consultar liberação da GEIMO: {repr(e)}")
+        return {'ativa': False, 'usuario': '', 'data': ''}
+
+
 def _pode_editar_geimo():
-    """Libera do DT_RECEBIMENTO_GEIMO em diante: gerência GEIMO, admin ou moderador."""
+    """
+    Libera do DT_RECEBIMENTO_GEIMO em diante: gerência GEIMO, admin ou moderador.
+    Com a liberação provisória ligada (botão no index), libera para todos.
+    """
     if current_user.perfil in ('admin', 'moderador'):
         return True
     emp = _empregado_logado()
-    return bool(emp and (emp.sgSetor or '').upper() == 'GEIMO')
+    if emp and (emp.sgSetor or '').upper() == 'GEIMO':
+        return True
+    return _liberacao_geimo()['ativa']
 
 
 def _parse_form_date(valor):
@@ -5775,7 +5799,13 @@ def movimentacao_imovel():
             """)
             status_lista = [s[0] for s in db.session.execute(sql_status).fetchall()]
 
+        # Botão de liberação provisória da GEIMO: só para admin e moderador
+        pode_liberar_geimo = current_user.perfil in ('admin', 'moderador')
+        liberacao_geimo = _liberacao_geimo() if pode_liberar_geimo else None
+
         return render_template('sumov/movimentacao_imovel/index.html',
+                               pode_liberar_geimo=pode_liberar_geimo,
+                               liberacao_geimo=liberacao_geimo,
                                registros=registros,
                                acoes=acoes,
                                status_lista=status_lista,
@@ -5792,6 +5822,51 @@ def movimentacao_imovel():
     except Exception as e:
         flash(f'Erro ao carregar movimentações de imóvel: {str(e)}', 'danger')
         return redirect(url_for('sumov.index'))
+
+
+@sumov_bp.route('/movimentacao-imovel/liberacao-geimo', methods=['POST'])
+@login_required
+def movimentacao_imovel_liberacao_geimo():
+    """
+    Liga/desliga a liberação provisória dos campos da GEIMO para todos os usuários.
+    Somente admin e moderador. O formulário envia a situação desejada
+    ('liberar' ou 'bloquear'), então um clique repetido não inverte o resultado.
+    """
+    if current_user.perfil not in ('admin', 'moderador'):
+        flash('Somente administrador ou moderador pode alterar esta liberação.', 'danger')
+        return redirect(url_for('sumov.movimentacao_imovel'))
+
+    situacao = request.form.get('situacao', '').strip()
+    if situacao not in ('liberar', 'bloquear'):
+        flash('Situação de liberação inválida.', 'warning')
+        return redirect(url_for('sumov.movimentacao_imovel'))
+
+    liberar = situacao == 'liberar'
+    try:
+        anterior = _liberacao_geimo()['ativa']
+        ConfigMovimentacaoImovel.salvar_liberacao_geimo(
+            liberar, current_user.id, current_user.nome)
+
+        registrar_log(
+            acao='editar',
+            entidade='config_movimentacao_imovel',
+            entidade_id=None,
+            descricao=('Liberação provisória dos campos GEIMO ativada' if liberar
+                       else 'Liberação provisória dos campos GEIMO encerrada'),
+            dados_antigos={'liberado': anterior},
+            dados_novos={'liberado': liberar}
+        )
+
+        if liberar:
+            flash('Campos da GEIMO liberados provisoriamente para todos os usuários.', 'success')
+        else:
+            flash('Liberação encerrada: os campos da GEIMO voltaram à regra normal.', 'success')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Erro ao alterar a liberação: {str(e)}', 'danger')
+
+    return redirect(url_for('sumov.movimentacao_imovel'))
 
 
 @sumov_bp.route('/movimentacao-imovel/verificar-contrato', methods=['POST'])
@@ -5942,7 +6017,8 @@ def movimentacao_imovel_editar(nu_contrato):
     Edição de um registro de Movimentação de Imóvel, respeitando as permissões:
     - DT_ENVIO_SUMOV_GEIMO e DT_RECEBIMENTO_GEIMO: automáticas, sempre iguais
       a DT_ENVIO_GEADI_SUMOV (não editáveis no formulário).
-    - ACAO_GEIMO, OBS_GEIMO, DT_ENVIO_RESALE: gerência GEIMO / admin / moderador.
+    - ACAO_GEIMO, OBS_GEIMO, DT_ENVIO_RESALE: gerência GEIMO / admin / moderador
+      (ou todos, enquanto a liberação provisória estiver ligada).
     - DT_ACAO_GEIMO: automática (data de hoje quando a ação muda).
     - ID_TIPO_ACAO = 4: zera (NULL) as três datas do fluxo.
     """
