@@ -40,6 +40,8 @@ CATEGORIAS = OrderedDict([
                    'descricao': 'Existem sempre no banco, mas são esvaziadas e refeitas a cada execução.'}),
     ('TEMP', {'nome': 'Temporárias', 'icone': 'fa-hourglass-half',
               'descricao': 'Nomes com #. São criadas no meio da etapa e somem quando ela termina.'}),
+    ('VIEW', {'nome': 'Views', 'icone': 'fa-calculator',
+              'descricao': 'Consultas calculadas pelo SQL Server na hora. Não guardam linhas próprias.'}),
     ('RESULTADO', {'nome': 'Resultado', 'icone': 'fa-flag-checkered',
                    'descricao': 'O que o processo entrega e as telas e relatórios mostram.'}),
     ('APOIO', {'nome': 'Apoio', 'icone': 'fa-life-ring',
@@ -98,6 +100,26 @@ def _funcoes_do_arquivo(arvore):
                     yield sub
 
 
+def _constantes_com_tabelas(arvore):
+    """Constantes do módulo que citam tabelas, ex.: TB_ITENS = '[BDG].[COR_TB030_FCO_ITENS]'.
+    Dicionários e constantes montadas a partir de outras também entram."""
+    constantes = {}
+    for no in arvore.body:
+        if not isinstance(no, ast.Assign):
+            continue
+        nomes = []
+        for sub in ast.walk(no.value):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                nomes.extend(m.group(1) for m in _RE_TABELA.finditer(sub.value))
+            elif isinstance(sub, ast.Name):
+                nomes.extend(constantes.get(sub.id, []))
+        if nomes:
+            for alvo in no.targets:
+                if isinstance(alvo, ast.Name):
+                    constantes[alvo.id] = nomes
+    return constantes
+
+
 def _varrer_codigo(doc):
     """
     Procura nos arquivos do aplicativo as tabelas citadas em SQL, os models usados
@@ -127,16 +149,26 @@ def _varrer_codigo(doc):
             logger.warning('Tabelas do aplicativo: não foi possível ler %s: %s', relativo, erro)
             continue
         docstrings = _ids_docstrings(arvore)
+        constantes = _constantes_com_tabelas(arvore)
         for funcao in _funcoes_do_arquivo(arvore):
             for no in ast.walk(funcao):
                 if isinstance(no, ast.Name) and no.id in classes:
                     _anotar(classes[no.id], relativo, funcao.name)
+                elif isinstance(no, ast.Name) and no.id in constantes:
+                    for nome in constantes[no.id]:
+                        _anotar(nome, relativo, funcao.name)
                 elif isinstance(no, ast.Constant) and isinstance(no.value, str) and id(no) not in docstrings:
                     sql = _RE_COMENTARIO_SQL.sub('', no.value)
                     for m in _RE_TABELA.finditer(sql):
                         _anotar(m.group(1), relativo, funcao.name)
                     for m in _RE_TEMP_CRIADA.finditer(sql):
                         _anotar(m.group(1), relativo, funcao.name)
+
+        # Citada só na configuração do arquivo, sem função que a use diretamente
+        for nomes in constantes.values():
+            for nome in nomes:
+                if nome.upper() not in achados:
+                    _anotar(nome, relativo, None)
 
     _cache_codigo[doc['chave']] = (assinatura, achados)
     return achados
@@ -199,6 +231,7 @@ def montar_pagina(doc):
         'categorias': categorias,
         'processos': processos,
         'total_fixas': len(doc['tabelas']),
+        'total_views': sum(1 for t in doc['tabelas'] if t['categoria'] == 'VIEW'),
         'total_temporarias': len(doc['temporarias']),
         'conferencia': {
             'citadas': len(codigo),
@@ -270,7 +303,20 @@ def obter_estrutura(doc, forcar=False):
             'criada_em': _data(extra.get('CRIADA')),
             'alterada_em': _data(extra.get('ALTERADA')),
             'colunas': [],
+            'fontes': [],
         }
+    # Tabelas que cada view consulta (direto do catálogo do SQL Server)
+    for d in dados.get('deps', []):
+        alvo = por_id.get(int(d['OBJECT_ID']))
+        if not alvo:
+            continue
+        schema = (d['SCHEMA_NOME'] or SCHEMA_PADRAO).upper()
+        # 'nome' preenchido = tabela explicada nesta página (vira botão)
+        fonte = {'nome': None if d['BANCO'] and d['BANCO'].upper() != banco.upper()
+                 else pedidas.get((schema, d['NOME'].upper())),
+                 'completo': '.'.join(p for p in (d['BANCO'], d['SCHEMA_NOME'], d['NOME']) if p)}
+        if fonte not in tabelas[alvo[0]]['fontes']:
+            tabelas[alvo[0]]['fontes'].append(fonte)
     for c in sorted(dados['colunas'], key=lambda x: (x['OBJECT_ID'], x['COLUMN_ID'])):
         id_obj = int(c['OBJECT_ID'])
         if id_obj not in por_id:

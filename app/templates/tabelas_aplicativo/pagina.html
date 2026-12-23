@@ -48,6 +48,7 @@
   #tabelasApp [data-cat="TRANSICAO"], #taGaveta [data-cat="TRANSICAO"] { --c: #c2500f; }
   #tabelasApp [data-cat="TEMP"],      #taGaveta [data-cat="TEMP"]      { --c: #b8296f; }
   #tabelasApp [data-cat="RESULTADO"], #taGaveta [data-cat="RESULTADO"] { --c: #5b52e5; }
+  #tabelasApp [data-cat="VIEW"],      #taGaveta [data-cat="VIEW"]      { --c: #0b7285; }
   [data-theme="dark"] #tabelasApp [data-cat], [data-theme="dark"] #taGaveta [data-cat] { --c: #a3afc2; }
   [data-theme="dark"] #tabelasApp [data-cat="ENTRADA"],   [data-theme="dark"] #taGaveta [data-cat="ENTRADA"]   { --c: #4fd1a1; }
   [data-theme="dark"] #tabelasApp [data-cat="CADASTRO"],  [data-theme="dark"] #taGaveta [data-cat="CADASTRO"]  { --c: #7db5ff; }
@@ -55,6 +56,7 @@
   [data-theme="dark"] #tabelasApp [data-cat="TRANSICAO"], [data-theme="dark"] #taGaveta [data-cat="TRANSICAO"] { --c: #ff9d66; }
   [data-theme="dark"] #tabelasApp [data-cat="TEMP"],      [data-theme="dark"] #taGaveta [data-cat="TEMP"]      { --c: #ff8fc0; }
   [data-theme="dark"] #tabelasApp [data-cat="RESULTADO"], [data-theme="dark"] #taGaveta [data-cat="RESULTADO"] { --c: #a39dff; }
+  [data-theme="dark"] #tabelasApp [data-cat="VIEW"],      [data-theme="dark"] #taGaveta [data-cat="VIEW"]      { --c: #62d0e3; }
 
   #tabelasApp h1, #tabelasApp h2, #tabelasApp h3 { color: var(--ta-tinta); text-shadow: none; margin: 0; font-weight: 700; }
   #tabelasApp .ta-painel { background: var(--ta-painel); border-radius: 12px; padding: 1.6rem; box-shadow: 0 5px 15px rgba(0, 0, 0, .1); margin-bottom: 1.25rem; }
@@ -112,6 +114,7 @@
   #tabelasApp .ta-etapa h3 { font-size: 1.02rem; padding-top: .25rem; }
   #tabelasApp .ta-etapa-t { color: var(--ta-apagado); margin: .15rem 0 .75rem; max-width: 80ch; }
   #tabelasApp .ta-io { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+  #tabelasApp .ta-io-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #tabelasApp .ta-io-n { font-size: .82rem; font-weight: 700; color: var(--ta-apagado); margin-bottom: .35rem; }
   #tabelasApp .ta-nada { font-size: .84rem; color: var(--ta-apagado); border: 1px dashed var(--ta-linha); border-radius: 7px; padding: .4rem .6rem; }
   #tabelasApp .ta-op { font-size: .7rem; font-weight: 700; border-radius: 4px; padding: .05rem .4rem; color: #fff; background: #0f7a55; }
@@ -144,6 +147,7 @@
   .ta-bloco-n { font-weight: 700; font-size: .87rem; margin: 1rem 0 .4rem; }
   .ta-onde { display: flex; flex-wrap: wrap; gap: .35rem; }
   .ta-onde button { border: 1px solid var(--ta-linha); background: var(--ta-suave); color: var(--ta-tinta); border-radius: 6px; padding: .25rem .6rem; font-size: .82rem; cursor: pointer; text-align: left; }
+  .ta-fonte { border: 1px dashed var(--ta-linha); border-radius: 6px; padding: .25rem .6rem; font-size: .82rem; overflow-wrap: anywhere; }
   .ta-onde button:hover { border-color: var(--ta-marca); }
   .ta-codigo { font-size: .82rem; color: var(--ta-apagado); }
   .ta-codigo summary { cursor: pointer; font-weight: 700; color: var(--ta-tinta); font-size: .87rem; margin-top: 1rem; }
@@ -175,7 +179,7 @@
     #tabelasApp .ta-seta { padding: 0; } #tabelasApp .ta-seta i { transform: rotate(90deg); }
     #tabelasApp .ta-fluxo { grid-template-columns: minmax(0, 1fr); }
     #tabelasApp .ta-procs { position: static; }
-    #tabelasApp .ta-io { grid-template-columns: minmax(0, 1fr); }
+    #tabelasApp .ta-io, #tabelasApp .ta-io-2 { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 640px) {
     #tabelasApp .ta-painel { padding: 1.1rem; }
@@ -200,12 +204,13 @@
       <a class="ta-voltar" href="{{ url_for(doc.endpoint_voltar) }}"><i class="fas fa-arrow-left me-1"></i> Voltar ao aplicativo</a>
     </div>
     <div class="ta-estado">
-      <span><b>{{ total_fixas }}</b> tabelas no banco</span>
-      <span><b>{{ total_temporarias }}</b> temporárias</span>
+      <span><b>{{ total_fixas - total_views }}</b> tabelas no banco</span>
+      {% if total_views %}<span><b>{{ total_views }}</b> views</span>{% endif %}
+      {% if total_temporarias %}<span><b>{{ total_temporarias }}</b> temporárias</span>{% endif %}
       {% if conferencia.sem_explicacao %}
       <span class="ta-alerta"><i class="fas fa-exclamation-triangle me-1"></i> No código, mas ainda sem explicação aqui: {{ conferencia.sem_explicacao|join(', ') }}</span>
       {% else %}
-      <span class="ta-ok" title="Conferido automaticamente em {{ conferencia.arquivos }} arquivos do aplicativo"><i class="fas fa-check-circle me-1"></i> Todas as tabelas citadas no código estão explicadas</span>
+      <span class="ta-ok" title="Conferido automaticamente em {{ conferencia.arquivos }} arquivos do aplicativo"><i class="fas fa-check-circle me-1"></i> Tudo o que o código cita está explicado</span>
       {% endif %}
       <span id="taBanco" role="status">Lendo a estrutura no SQL Server...</span>
       <button type="button" class="ta-link js-ignore-loading" id="taAtualizar" hidden>Ler de novo</button>
@@ -214,9 +219,9 @@
 
   <div class="ta-painel">
     <h2 class="ta-sub">O caminho do dado</h2>
-    <div class="ta-dica">Clique em uma tabela para ver o que ela guarda, quem grava e as colunas.</div>
+    <div class="ta-dica">Clique em uma tabela para ver o que ela guarda, quem grava e as colunas.{% if doc.nota_sem_temporarias %} {{ doc.nota_sem_temporarias }}{% endif %}</div>
     <div class="ta-mapa">
-      {% for grupo in [['ENTRADA'], ['CADASTRO', 'PARAMETRO'], ['TRANSICAO', 'TEMP'], ['RESULTADO', 'APOIO']] %}
+      {% for grupo in [['ENTRADA'], ['CADASTRO', 'PARAMETRO'], ['TRANSICAO', 'TEMP', 'VIEW'], ['RESULTADO', 'APOIO']] %}
       <div class="ta-coluna">{% for c in grupo if c in por_cat %}{{ raia(por_cat[c]) }}{% endfor %}</div>
       {% if not loop.last %}<div class="ta-seta" aria-hidden="true"><i class="fas fa-arrow-right"></i></div>{% endif %}
       {% endfor %}
@@ -247,11 +252,11 @@
                 <span class="ta-num">{{ e.numero }}</span>
                 <h3>{{ e.titulo }}</h3>
                 <div class="ta-etapa-t">{{ e.texto }}</div>
-                <div class="ta-io">
+                <div class="ta-io{% if not total_temporarias %} ta-io-2{% endif %}">
                   <div><div class="ta-io-n">Lê</div>
                     {% if e.le %}<div class="ta-chips">{% for c in e.le %}{{ chip(c) }}{% endfor %}</div>{% else %}<div class="ta-nada">O que foi calculado ou digitado na tela</div>{% endif %}</div>
-                  <div><div class="ta-io-n">Cria e descarta</div>
-                    {% if e.temp %}<div class="ta-chips">{% for c in e.temp %}{{ chip(c) }}{% endfor %}</div>{% else %}<div class="ta-nada">Nenhuma temporária</div>{% endif %}</div>
+                  {% if total_temporarias %}<div><div class="ta-io-n">Cria e descarta</div>
+                    {% if e.temp %}<div class="ta-chips">{% for c in e.temp %}{{ chip(c) }}{% endfor %}</div>{% else %}<div class="ta-nada">Nenhuma temporária</div>{% endif %}</div>{% endif %}
                   <div><div class="ta-io-n">Altera no banco</div>
                     {% if e.grava %}<div class="ta-chips">{% for c in e.grava %}{{ chip(c, true) }}{% endfor %}</div>{% else %}<div class="ta-nada">Nada, só consulta</div>{% endif %}</div>
                 </div>
@@ -282,7 +287,7 @@
         </summary>
         <div class="ta-corpo">
           <dl class="ta-ficha">
-            <dt>O que guarda</dt><dd>{{ t.guarda }}</dd>
+            <dt>{{ 'O que mostra' if c.chave == 'VIEW' else 'O que guarda' }}</dt><dd>{{ t.guarda }}</dd>
             {% if t.origem %}<dt>Quem alimenta</dt><dd>{{ t.origem }}</dd>{% endif %}
             <dt>{{ 'Quando é criada' if t.temporaria else 'Quando' }}</dt><dd>{{ t.quando }}</dd>
             {% if t.temporaria %}<dt>Quando some</dt><dd>No fim da própria etapa. Não fica nada no banco.</dd>{% endif %}
@@ -301,7 +306,7 @@
           {% else %}<div data-colunas>Lendo no SQL Server...</div>{% endif %}
           {% if t.usos %}
           <details class="ta-codigo"><summary>Onde está no código ({{ t.usos|length }})</summary>
-            <ul>{% for u in t.usos %}<li>{{ u.arquivo }}, função {{ u.funcao }}</li>{% endfor %}</ul></details>
+            <ul>{% for u in t.usos %}<li>{{ u.arquivo }}{% if u.funcao %}, função {{ u.funcao }}{% else %}, configuração do arquivo{% endif %}</li>{% endfor %}</ul></details>
           {% endif %}
         </div>
       </details>
@@ -430,6 +435,17 @@
     });
     rolagem.appendChild(tab);
     caixa.appendChild(rolagem);
+    if (info.fontes && info.fontes.length) {
+      caixa.appendChild(el('div', 'ta-bloco-n', 'De onde a view tira os dados'));
+      var fontes = el('div', 'ta-onde');
+      info.fontes.forEach(function (f) {
+        var conhecida = f.nome && porNome[f.nome];
+        var item = el(conhecida ? 'button' : 'span', conhecida ? 'js-ignore-loading' : 'ta-fonte', f.completo);
+        if (conhecida) { item.type = 'button'; item.dataset.abrir = f.nome; }
+        fontes.appendChild(item);
+      });
+      caixa.appendChild(fontes);
+    }
     if (info.criada_em) {
       caixa.appendChild(el('div', 'ta-datas', info.tipo + ' criada no banco em ' + info.criada_em +
         '. Última mudança de estrutura em ' + info.alterada_em + '.'));

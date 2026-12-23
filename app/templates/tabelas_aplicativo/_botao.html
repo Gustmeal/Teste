@@ -1,0 +1,11 @@
+{# Botão que abre as tabelas do aplicativo (admin e moderador).
+   Uso: {% with chave_tabelas='credenciamento' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %} #}
+{% if pode_ver_tabelas %}
+<a href="{{ url_for('tabelas_aplicativo.pagina', chave=chave_tabelas) }}" class="btn btn-tabelas-app">
+    <i class="fas fa-database me-2"></i>Ver tabelas do aplicativo
+</a>
+<style>
+    .btn-tabelas-app { border: 2px solid var(--primary-color); color: var(--primary-color); background: transparent; border-radius: 50px; padding: .5rem 1.5rem; font-weight: 600; }
+    .btn-tabelas-app:hover, .btn-tabelas-app:focus-visible { background: #6c63ff; border-color: #6c63ff; color: #fff; }
+</style>
+{% endif %}

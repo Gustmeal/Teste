@@ -11,7 +11,9 @@
 
 <div class="central-panel mt-3 fade-in">
     <h1>FCO</h1>
-    <p class="text-secondary">Vinculações, conciliação SISGEA x Balancete, relatórios e auditoria do FCO</p>
+    <p class="text-secondary{% if pode_ver_tabelas %} mb-3{% endif %}">Vinculações, conciliação SISGEA x Balancete, relatórios e auditoria do FCO</p>
+
+    {% with chave_tabelas='contas_contabeis' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
 
     <!-- Linha 1: módulos principais (Vinculações e Conciliações) -->
     <!-- Linha 2: Relatórios FCO e Auditoria -->
