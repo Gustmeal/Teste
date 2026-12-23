@@ -155,7 +155,7 @@
     </section>
 
     {# ---------- Prazos: clicar filtra, clicar de novo limpa ---------- #}
-    <nav class="vl-prazos" aria-label="Filtrar por prazo">
+    <nav class="vl-prazos" aria-label="Filtrar por vencimento de laudo">
         {% for c, p in prazos.items() if c not in ('ok', 'sem') %}
         {% set ativo = filtros.prazo == c %}
         <a class="vl-prazo {{ 'ativo' if ativo }}" style="--f:{{ faixas[p.faixa].cor }};--fc:{{ faixas[p.faixa].claro }}"
@@ -176,7 +176,7 @@
                     <option value="">Todas</option>
                     {% for s in situacoes %}<option value="{{ s }}" {{ 'selected' if s == filtros.situacao }}>{{ s }}</option>{% endfor %}
                 </select></div>
-            <div><label for="vlPrazo">Prazo</label>
+            <div><label for="vlPrazo">Vencimento de laudo</label>
                 <select name="prazo" id="vlPrazo" class="form-select">
                     <option value="">Todos</option>
                     {% for c, p in prazos.items() %}<option value="{{ c }}" {{ 'selected' if c == filtros.prazo }}>{{ p.rotulo }}</option>{% endfor %}
@@ -192,9 +192,9 @@
                     <option value="acima" {{ 'selected' if filtros.valor == 'acima' }}>Acima de {{ regra.limite }} ({{ regra.acima }} anos)</option>
                     <option value="ate" {{ 'selected' if filtros.valor == 'ate' }}>Até {{ regra.limite }} ({{ regra.ate }} anos)</option>
                 </select></div>
-            <div><label for="vlIni">Vencimento de</label>
+            <div><label for="vlIni">Data de vencimento (de)</label>
                 <input type="date" name="dt_ini" id="vlIni" class="form-control" value="{{ filtros.dt_ini or '' }}"></div>
-            <div><label for="vlFim">Vencimento até</label>
+            <div><label for="vlFim">Data de vencimento (até)</label>
                 <input type="date" name="dt_fim" id="vlFim" class="form-control" value="{{ filtros.dt_fim or '' }}"></div>
         </div>
         <div class="vl-acoes">
@@ -243,8 +243,8 @@
             <table class="vl-tabela">
                 <thead><tr>
                     {{ coluna('imovel', 'Imóvel') }}{{ coluna('situacao', 'Situação') }}{{ coluna('laudo', 'Data do laudo') }}
-                    {{ coluna('valor', 'Valor de tabela', 'num') }}<th>Validade</th>{{ coluna('vencimento', 'Vencimento') }}
-                    <th>Prazo</th><th class="num">Dias</th><th>Validade usada</th>
+                    {{ coluna('valor', 'Valor de tabela', 'num') }}<th>Validade</th>{{ coluna('vencimento', 'Data de vencimento') }}
+                    <th>Vencimento de laudo</th><th class="num">Dias</th><th>Validade usada</th>
                 </tr></thead>
                 <tbody>
                     {% for x in itens %}

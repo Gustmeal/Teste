@@ -327,13 +327,13 @@ def descrever_filtros(f):
     if f['valor']:
         partes.append('Valor {} {}'.format('acima de' if f['valor'] == 'acima' else 'até', moeda(LIMITE_VALOR)))
     if f['prazo']:
-        partes.append('Prazo: ' + PRAZOS[f['prazo']]['rotulo'].lower())
+        partes.append('Vencimento de laudo: ' + PRAZOS[f['prazo']]['rotulo'].lower())
     if f['dias'] is not None:
         partes.append('Vence em até ' + _plural(f['dias'], 'dia', 'dias'))
     if f['dt_ini']:
-        partes.append('Vencimento a partir de ' + f['dt_ini'].strftime('%d/%m/%Y'))
+        partes.append('Data de vencimento a partir de ' + f['dt_ini'].strftime('%d/%m/%Y'))
     if f['dt_fim']:
-        partes.append('Vencimento até ' + f['dt_fim'].strftime('%d/%m/%Y'))
+        partes.append('Data de vencimento até ' + f['dt_fim'].strftime('%d/%m/%Y'))
     return ' | '.join(partes)
 
 
@@ -400,7 +400,7 @@ def gerar_excel(laudos, filtros, usuario, hoje=None):
     # ------------------------------ Laudos ------------------------------
     ws.hide_gridlines(2)
     colunas = [('Imóvel', 18), ('Situação', 34), ('Data do laudo', 15), ('Valor de tabela', 18),
-               ('Validade (anos)', 11), ('Vencimento', 15), ('Dias para vencer', 12), ('Prazo', 26),
+               ('Validade (anos)', 11), ('Data de vencimento', 15), ('Dias para vencer', 12), ('Vencimento de laudo', 26),
                ('Validade usada', 17)]
     ws.merge_range(0, 0, 0, len(colunas) - 1, 'Vencimento de Laudos', f_titulo)
     ws.merge_range(1, 0, 1, len(colunas) - 1, descrever_filtros(filtros), f_sub)
@@ -484,10 +484,10 @@ def gerar_excel(laudos, filtros, usuario, hoje=None):
     resumo.write_number('C10', ANOS_ATE, fmt(**f_entrada))
 
     contagem = resumir(laudos, hoje)['por_faixa']
-    resumo.write('B12', 'Laudos por prazo', f_secao)
+    resumo.write('B12', 'Laudos por vencimento', f_secao)
     resumo.write('C12', '', f_secao)
     resumo.write('D12', '', f_secao)
-    for c, nome in enumerate(('Prazo', 'Laudos', '% do total')):
+    for c, nome in enumerate(('Vencimento de laudo', 'Laudos', '% do total')):
         resumo.write(12, 1 + c, nome, f_cab)
     primeira = 13
     ordem = list(reversed([c for c in FAIXAS if c != 'SEM'])) + ['SEM']
@@ -507,7 +507,7 @@ def gerar_excel(laudos, filtros, usuario, hoje=None):
         'name': 'Laudos', 'categories': ['Resumo', primeira, 1, fim - 1, 1], 'values': ['Resumo', primeira, 2, fim - 1, 2],
         'points': [{'fill': {'color': FAIXAS[c]['cor']}} for c in ordem], 'gap': 45,
         'data_labels': {'value': True, 'font': {'name': 'Calibri', 'size': 10}}})
-    grafico.set_title({'name': 'Laudos por prazo', 'name_font': {'name': 'Calibri', 'size': 13, 'color': NOITE},
+    grafico.set_title({'name': 'Laudos por vencimento', 'name_font': {'name': 'Calibri', 'size': 13, 'color': NOITE},
                        'overlay': False})
     grafico.set_legend({'none': True})
     grafico.set_y_axis({'reverse': True, 'line': {'color': LINHA}, 'num_font': {'name': 'Calibri', 'size': 10}})
