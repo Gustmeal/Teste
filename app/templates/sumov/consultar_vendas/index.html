@@ -52,9 +52,12 @@
         <h1 class="fw-bold header-with-back">
             <i class="fas fa-search-dollar text-info me-2"></i> Consultar Vendas
         </h1>
-        <a href="{{ url_for('sumov.despesas_pos_venda') }}" class="btn btn-primary">
-            <i class="fas fa-money-check-alt me-2"></i> Despesas Pagas Pós Venda
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            {% with chave_tabelas='sumov_vendas', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+            <a href="{{ url_for('sumov.despesas_pos_venda') }}" class="btn btn-primary">
+                <i class="fas fa-money-check-alt me-2"></i> Despesas Pagas Pós Venda
+            </a>
+        </div>
     </div>
 
     <!-- Cards de resumo -->

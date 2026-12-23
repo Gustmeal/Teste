@@ -7,9 +7,12 @@
     </a>
 
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1 class="fw-bold header-with-back">
-            <i class="fas fa-chart-line text-primary me-2"></i> Análise de Ocorrências de Faturamento
-        </h1>
+        <div>
+            <h1 class="fw-bold header-with-back">
+                <i class="fas fa-chart-line text-primary me-2"></i> Análise de Ocorrências de Faturamento
+            </h1>
+            {% with chave_tabelas='sumov_analise_ocorrencias', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+        </div>
         <div class="btn-group" role="group">
             <form method="POST" action="{{ url_for('sumov.atualizar_ocorrencias_faturamento') }}" style="display:inline;">
                 <button type="submit" class="btn btn-success" onclick="return confirm('Deseja atualizar as ocorrências na tabela de faturamento?')">

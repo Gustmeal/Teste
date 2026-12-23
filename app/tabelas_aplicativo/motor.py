@@ -56,8 +56,8 @@ OPERACOES = {
 }
 
 # Tabelas do BDG/DEV e as de outro banco escritas por extenso, ex.: [OUTRO_BANCO].[dbo].[tblX]
-_RE_TABELA = re.compile(r'(?:\[?\b(?:BDG|DEV)\]?|\[?\b\w+\]?\s*\.\s*\[?dbo\]?)\s*\.\s*\[?([A-Za-z]\w*)\]?',
-                        re.IGNORECASE)
+_RE_TABELA = re.compile(r'(?:\[?\b(?:BDG|DEV)\]?|\[?\b\w+\]?\s*\.\s*\[?(?:dbo|SISJUD)\]?)'
+                        r'\s*\.\s*\[?([A-Za-z]\w*)\]?', re.IGNORECASE)
 # Nome completo passado sozinho, ex.: _carregar_param('PAR_TB028_FUNDOS_INVESTIMENTOS', ...)
 _RE_NOME_SOZINHO = re.compile(r'^[A-Z]{3}(?:_[A-Z]+)*_(?:TB|VW)\d{3,4}_\w+$')
 _RE_TEMP_CRIADA = re.compile(r'(?:\bINTO|\bCREATE\s+TABLE)\s+(#{1,2}[A-Za-z]\w+)', re.IGNORECASE)
@@ -86,6 +86,18 @@ def _classes_dos_models():
     return classes
 
 
+def _classes_do_arquivo(arvore):
+    """O mesmo, lido do código: alguns models só são carregados quando a tela é aberta."""
+    classes = {}
+    for no in arvore.body:
+        if isinstance(no, ast.ClassDef):
+            for sub in no.body:
+                if (isinstance(sub, ast.Assign) and getattr(sub.targets[0], 'id', '') == '__tablename__'
+                        and isinstance(sub.value, ast.Constant)):
+                    classes[no.name] = sub.value.value
+    return classes
+
+
 def _ids_docstrings(arvore):
     ids = set()
     for no in ast.walk(arvore):
@@ -107,17 +119,50 @@ def _funcoes_do_arquivo(arvore):
                     yield sub
 
 
+def _funcoes_das_rotas(arvore, prefixos):
+    """Funções cujas rotas começam pelos prefixos, mais as funções do arquivo que elas chamam.
+    Serve para arquivos com vários subaplicativos (ex.: sumov_routes.py)."""
+    topo = OrderedDict((no.name, no) for no in arvore.body
+                       if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)))
+
+    def _pertence(funcao):
+        for d in funcao.decorator_list:
+            if not (isinstance(d, ast.Call) and getattr(d.func, 'attr', '') == 'route' and d.args):
+                continue
+            rota = getattr(d.args[0], 'value', '')
+            if any(rota == p or str(rota).startswith(p + '/') for p in prefixos):
+                return True
+        return False
+
+    escolhidas = set(nome for nome, no in topo.items() if _pertence(no))
+    fila = list(escolhidas)
+    while fila:
+        for no in ast.walk(topo[fila.pop()]):
+            if isinstance(no, ast.Name) and no.id in topo and no.id not in escolhidas:
+                escolhidas.add(no.id)
+                fila.append(no.id)
+    return [no for nome, no in topo.items() if nome in escolhidas]
+
+
 def _constantes_com_tabelas(arvore, classes):
     """Constantes do módulo que citam tabelas, ex.: TB_ITENS = '[BDG].[COR_TB030_FCO_ITENS]'.
-    Dicionários, models e constantes montadas a partir de outras também entram."""
+    Dicionários, models e constantes montadas a partir de outras também entram, e ainda
+    as declaradas dentro de uma classe (usadas como Classe.CONSTANTE)."""
     constantes = {}
+    corpo = []
     for no in arvore.body:
+        corpo.append(no)
+        if isinstance(no, ast.ClassDef):
+            corpo.extend(no.body)
+    for no in corpo:
         if not isinstance(no, ast.Assign):
             continue
         nomes = []
         for sub in ast.walk(no.value):
             if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                 nomes.extend(m.group(1) for m in _RE_TABELA.finditer(sub.value))
+                if _RE_NOME_SOZINHO.match(sub.value):
+                    nomes.append(sub.value)
             elif isinstance(sub, ast.Name):
                 nomes.extend(constantes.get(sub.id, []))
                 if sub.id in classes:
@@ -150,7 +195,7 @@ def _varrer_codigo(doc):
         if uso not in reg['usos']:
             reg['usos'].append(uso)
 
-    arvores = []
+    lidos, arvores = [], []
     for relativo, caminho in caminhos:
         try:
             with open(caminho, 'r', encoding='utf-8') as arq:
@@ -158,6 +203,9 @@ def _varrer_codigo(doc):
         except Exception as erro:
             logger.warning('Tabelas do aplicativo: não foi possível ler %s: %s', relativo, erro)
             continue
+        classes.update(_classes_do_arquivo(arvore))
+        lidos.append((relativo, arvore))
+    for relativo, arvore in lidos:
         arvores.append((relativo, arvore, _constantes_com_tabelas(arvore, classes)))
 
     # Constantes públicas de um arquivo podem ser importadas por outro (ex.: FUNDOS)
@@ -168,12 +216,17 @@ def _varrer_codigo(doc):
     for relativo, arvore, locais in arvores:
         docstrings = _ids_docstrings(arvore)
         constantes = dict(publicas, **locais)
-        for funcao in _funcoes_do_arquivo(arvore):
+        prefixos = doc.get('rotas', {}).get(relativo)
+        funcoes = _funcoes_das_rotas(arvore, prefixos) if prefixos else _funcoes_do_arquivo(arvore)
+        for funcao in funcoes:
             for no in ast.walk(funcao):
                 if isinstance(no, ast.Name) and no.id in classes:
                     _anotar(classes[no.id], relativo, funcao.name)
                 elif isinstance(no, ast.Name) and no.id in constantes:
                     for nome in constantes[no.id]:
+                        _anotar(nome, relativo, funcao.name)
+                elif isinstance(no, ast.Attribute) and no.attr in constantes and isinstance(no.value, ast.Name):
+                    for nome in constantes[no.attr]:
                         _anotar(nome, relativo, funcao.name)
                 elif isinstance(no, ast.Constant) and isinstance(no.value, str) and id(no) not in docstrings:
                     sql = _RE_COMENTARIO_SQL.sub('', no.value)
@@ -185,7 +238,7 @@ def _varrer_codigo(doc):
                         _anotar(m.group(1), relativo, funcao.name)
 
         # Citada só na configuração do arquivo, sem função que a use diretamente
-        for nomes in locais.values():
+        for nomes in ({} if prefixos else locais).values():
             for nome in nomes:
                 if nome.upper() not in achados:
                     _anotar(nome, relativo, None)
@@ -221,7 +274,7 @@ def montar_pagina(doc):
 
     for nome, t in tabelas.items():
         t['ancora'] = _ancora(nome)
-        t['curto'] = _nome_curto(nome)
+        t['curto'] = t.get('curto') or _nome_curto(nome)
         t['etapas'] = []
         t['usos'] = codigo.get(nome.upper(), {}).get('usos', [])
         t['busca'] = ' '.join([t['nome'], t['titulo'], t['guarda'], t['uso']]).lower()
@@ -251,7 +304,8 @@ def montar_pagina(doc):
     for chave, cat in CATEGORIAS.items():
         itens = [t for t in tabelas.values() if t['categoria'] == chave]
         if itens:
-            categorias.append(dict(cat, chave=chave, tabelas=itens, total=len(itens)))
+            descricao = doc.get('descricoes', {}).get(chave, cat['descricao'])
+            categorias.append(dict(cat, chave=chave, tabelas=itens, total=len(itens), descricao=descricao))
 
     por_chave = dict((c['chave'], c) for c in categorias)
     colunas_mapa = [[por_chave[c] for c in coluna if c in por_chave] for coluna in COLUNAS_MAPA]

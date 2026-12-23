@@ -12,7 +12,8 @@
         <h1 class="fw-bold header-with-back">
             <i class="fas fa-exchange-alt text-primary me-2"></i> Movimentação de Imóvel
         </h1>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            {% with chave_tabelas='sumov_movimentacao', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
             {% if pode_liberar_geimo %}
             <!-- Liberação provisória dos campos da GEIMO (somente admin e moderador) -->
             <form method="POST" class="m-0"

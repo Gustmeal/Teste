@@ -17,6 +17,7 @@
                 </p>
             </div>
             <div class="col-auto">
+                {% with chave_tabelas='sumov_siscalculo', classe_tabelas='btn-tabelas-barra me-2' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
                 <a href="{{ url_for('siscalculo.clausula_prejuizo') }}" class="btn btn-danger me-2">
                     <i class="fas fa-balance-scale me-2"></i>Cláusula de Prejuízo
                 </a>

@@ -10,9 +10,12 @@
         <h1 class="fw-bold header-with-back">
             <i class="fas fa-gavel text-warning me-2"></i> Deliberação de Pagamento
         </h1>
-        <a href="{{ url_for('sumov.deliberacao_pagamento_nova') }}" class="btn btn-success">
-            <i class="fas fa-plus me-2"></i>Nova Deliberação
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            {% with chave_tabelas='sumov_deliberacao', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+            <a href="{{ url_for('sumov.deliberacao_pagamento_nova') }}" class="btn btn-success">
+                <i class="fas fa-plus me-2"></i>Nova Deliberação
+            </a>
+        </div>
     </div>
 
     <!-- Card de Filtros -->

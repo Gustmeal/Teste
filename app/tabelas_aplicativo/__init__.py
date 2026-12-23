@@ -6,6 +6,8 @@ página com as tabelas dele e o caminho que o dado percorre.
 Para incluir outro aplicativo (ou subaplicativo da SUMOV):
   1) criar app/tabelas_aplicativo/docs/<chave>.py com um dicionário DOC;
   2) acrescentar a chave em APLICATIVOS_DOCUMENTADOS;
+     (se o arquivo de rotas atende vários subaplicativos, usar 'rotas' para
+     dizer quais endereços são deste, ex.: {'app/routes/x.py': ['/endereco']});
   3) incluir tabelas_aplicativo/_botao.html na página do aplicativo.
 
 Compatível com Python 3.9 e 3.12.
@@ -18,7 +20,11 @@ PERFIS_PERMITIDOS = ('admin', 'moderador')
 
 APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_contabeis',
                             'depositos_judiciais', 'boletim_financeiro', 'custo_oportunidade',
-                            'titulo_cvs', 'analise_financeira_pf', 'fatura_caixa')
+                            'titulo_cvs', 'analise_financeira_pf', 'fatura_caixa',
+                            # SUMOV: uma página por subaplicativo
+                            'sumov_despesas', 'sumov_siscalculo', 'sumov_deliberacao',
+                            'sumov_penalidade_ans', 'sumov_analise_ocorrencias', 'sumov_ans_glosas',
+                            'sumov_vendas', 'sumov_movimentacao')
 
 
 def obter_documentacao(chave):
