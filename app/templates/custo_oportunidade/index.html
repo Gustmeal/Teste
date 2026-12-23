@@ -281,6 +281,7 @@
     <a href="{{ url_for('main.geinc_index') }}" class="btn-back">
         <i class="fas fa-arrow-left"></i> Voltar
     </a>
+    {% with chave_tabelas='custo_oportunidade' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
 
     <button type="button"
             class="co-btn-upload-selic"

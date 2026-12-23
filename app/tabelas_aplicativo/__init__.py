@@ -17,7 +17,7 @@ import importlib
 PERFIS_PERMITIDOS = ('admin', 'moderador')
 
 APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_contabeis',
-                            'depositos_judiciais', 'boletim_financeiro')
+                            'depositos_judiciais', 'boletim_financeiro', 'custo_oportunidade')
 
 
 def obter_documentacao(chave):
