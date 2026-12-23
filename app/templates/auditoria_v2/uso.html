@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% import 'auditoria_v2/_uso_partes.html' as u %}
+
+{% block title %}Auditoria V2 - Uso dos Aplicativos{% endblock %}
+
+{% block content %}
+{{ u.estilos() }}
+<div class="container-fluid mt-4 uso" style="max-width: 1500px;">
+    {% include 'auditoria_v2/_nav.html' %}
+    {{ u.filtros(url_for('auditoria_v2.uso'), r, ini, fim, atalho, opcoes_periodo, args) }}
+
+    {% set links = {} %}
+    {% for a in r.apps %}{% set _ = links.update({a.chave: url_for('auditoria_v2.uso_aplicativo', chave=a.chave, **args)}) %}{% endfor %}
+
+    <section class="uso-painel uso-numeros">
+        {{ u.numero('Tempo total de uso', r.total.tempo, u.variacao(r.total.variacao) if r.tem_anterior else 'nos aplicativos', 'fa-clock') }}
+        {{ u.numero('Média por pessoa no dia', r.total.media, 'nos dias em que a pessoa usa', 'fa-user-clock') }}
+        {{ u.numero('Pessoas que usaram', r.total.pessoas|mil, r.total.acoes|mil ~ ' ações', 'fa-users') }}
+        {{ u.numero('Aplicativos usados', r.usados|length ~ ' de ' ~ r.qtde_apps, r.sem_uso|length ~ ' sem nenhum uso', 'fa-th-large') }}
+        {% if r.usados %}
+        {{ u.numero('Mais usado', r.usados[0].nome, r.usados[0].tempo ~ ' (' ~ r.usados[0].pct|string|replace('.', ',') ~ '% do tempo)', 'fa-arrow-up', links[r.usados[0].chave]) }}
+        {{ u.numero('Menos usado', r.usados[-1].nome, r.usados[-1].tempo ~ ' no período', 'fa-arrow-down', links[r.usados[-1].chave]) }}
+        {% endif %}
+    </section>
+
+    <div class="uso-grade">
+        <section class="uso-painel">
+            <h2 class="uso-titulo">Aplicativos do mais usado para o menos usado{% if r.usuario_nome %}: {{ r.usuario_nome }}{% endif %}</h2>
+            <p class="uso-sub">Clique em um aplicativo para ver quem usa, em qual parte e por quanto tempo.</p>
+            {% if r.usados %}{{ u.barras('usoRanking', r.usados, links) }}{% else %}<p class="uso-vazio">Nenhum uso registrado com esses filtros.</p>{% endif %}
+        </section>
+        <div>
+            {% if r.menos_usados %}
+            <section class="uso-painel">
+                <h2 class="uso-titulo">Menos usados</h2>
+                <ul class="uso-lista">
+                    {% for a in r.menos_usados %}
+                    <li><a href="{{ links[a.chave] }}">{{ a.nome }}</a><small>{{ a.tempo }}, {{ a.pessoas }} pessoa(s)</small></li>
+                    {% endfor %}
+                </ul>
+            </section>
+            {% endif %}
+            <section class="uso-painel">
+                <h2 class="uso-titulo">Sem nenhum uso no período</h2>
+                {% if r.sem_uso %}
+                <ul class="uso-lista">
+                    {% for a in r.sem_uso %}<li><a href="{{ links[a.chave] }}">{{ a.nome }}</a><small>{{ a.categoria }}</small></li>{% endfor %}
+                </ul>
+                {% else %}<p class="uso-vazio">Todos os aplicativos foram usados.</p>{% endif %}
+            </section>
+        </div>
+    </div>
+
+    <div class="uso-grade iguais">
+        {{ u.evolucao(r.evolucao) }}
+        {{ u.horarios(r.horarios) }}
+    </div>
+
+    <section class="uso-painel">
+        <h2 class="uso-titulo">Todos os aplicativos</h2>
+        <p class="uso-sub">Clique no título de uma coluna para ordenar.</p>
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead><tr>
+                    <th data-ordem="t">Aplicativo</th><th data-ordem="t">Categoria</th><th class="num" data-ordem="n" aria-sort="descending">Tempo de uso</th>
+                    <th class="num" data-ordem="n">% do tempo</th>{% if r.tem_anterior %}<th class="num">Variação</th>{% endif %}
+                    <th class="num" data-ordem="n">Média por pessoa no dia</th><th class="num" data-ordem="n">Pessoas</th>
+                    <th class="num" data-ordem="n">Dias com uso</th><th class="num" data-ordem="n">Ações</th><th class="num" data-ordem="n">Gravações</th>
+                    <th class="num" data-ordem="n">Exportações</th><th class="num" data-ordem="n">Erros</th><th data-ordem="t">Último uso</th>
+                </tr></thead>
+                <tbody>
+                {% for a in r.apps %}
+                    <tr>
+                        <td class="sem-quebra"><a href="{{ links[a.chave] }}">{{ a.nome }}</a></td>
+                        <td class="sem-quebra">{{ a.categoria }}</td>
+                        <td class="num" data-v="{{ a.seg }}">{{ a.tempo }}</td>
+                        <td class="num" data-v="{{ a.pct }}">{{ a.pct|string|replace('.', ',') }}%</td>
+                        {% if r.tem_anterior %}<td class="num">{{ u.variacao(a.variacao) }}</td>{% endif %}
+                        <td class="num" data-v="{{ a.media_seg }}">{{ a.media }}</td>
+                        <td class="num" data-v="{{ a.pessoas }}">{{ a.pessoas|mil }}</td>
+                        <td class="num" data-v="{{ a.dias }}">{{ a.dias|mil }}</td>
+                        <td class="num" data-v="{{ a.acoes }}">{{ a.acoes|mil }}</td>
+                        <td class="num" data-v="{{ a.gravacoes }}">{{ a.gravacoes|mil }}</td>
+                        <td class="num" data-v="{{ a.exportacoes }}">{{ a.exportacoes|mil }}</td>
+                        <td class="num" data-v="{{ a.erros }}">{{ a.erros|mil }}</td>
+                        <td class="sem-quebra" data-v="{{ a.ultima_ordem or '0' }}">{{ a.ultima.strftime('%d/%m/%Y %H:%M') if a.ultima else 'sem uso' }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="uso-painel">
+        <h2 class="uso-titulo">Pessoas</h2>
+        <p class="uso-sub">Clique no nome para ver só o uso daquela pessoa.</p>
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead><tr>
+                    <th data-ordem="t">Pessoa</th><th data-ordem="t">Área</th><th class="num" data-ordem="n" aria-sort="descending">Tempo de uso</th>
+                    <th class="num" data-ordem="n">Média no dia</th><th class="num" data-ordem="n">Dias com uso</th>
+                    <th class="num" data-ordem="n">Aplicativos</th><th class="num" data-ordem="n">Ações</th><th>O que mais usa</th><th data-ordem="t">Último uso</th>
+                </tr></thead>
+                <tbody>
+                {% for p in r.pessoas %}
+                    <tr>
+                        <td class="sem-quebra">{% set a2 = dict(args) %}{% set _ = a2.update({'usuario_id': p.uid}) %}<a href="{{ url_for('auditoria_v2.uso', **a2) }}">{{ p.nome }}</a></td>
+                        <td>{{ p.area }}</td>
+                        <td class="num" data-v="{{ p.seg }}">{{ p.tempo }}</td>
+                        <td class="num" data-v="{{ p.media_seg }}">{{ p.media }}</td>
+                        <td class="num" data-v="{{ p.dias }}">{{ p.dias }}</td>
+                        <td class="num" data-v="{{ p.qtde_itens }}">{{ p.qtde_itens }}</td>
+                        <td class="num" data-v="{{ p.acoes }}">{{ p.acoes|mil }}</td>
+                        <td class="sem-quebra">{% for i in p.itens %}{{ i.nome }} <small>{{ i.tempo }}</small>{{ ', ' if not loop.last }}{% endfor %}</td>
+                        <td class="sem-quebra" data-v="{{ p.ultima_ordem }}">{{ p.ultima.strftime('%d/%m/%Y %H:%M') if p.ultima else '-' }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% if not r.pessoas %}<p class="uso-vazio">Ninguém usou com esses filtros.</p>{% endif %}
+        </div>
+        <p class="uso-sub mt-3 mb-0">Fora dos aplicativos (tela inicial, login, chat, auditoria e telas de administração): {{ r.gerais.tempo }}. Esse tempo não entra nos números acima.</p>
+    </section>
+
+    {{ u.como_calcula(r) }}
+</div>
+{% endblock %}
+
+{% block scripts %}{{ u.comportamento() }}{% endblock %}

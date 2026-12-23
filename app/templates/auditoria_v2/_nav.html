@@ -7,6 +7,9 @@
         <small class="text-muted">Captura automática de todas as ações e alterações do portal</small>
     </div>
     <div class="d-flex flex-wrap" style="gap: 8px;">
+        <a href="{{ url_for('auditoria_v2.uso') }}" class="btn btn-primary btn-sm">
+            <i class="fas fa-chart-bar me-1"></i>Uso dos Aplicativos
+        </a>
         <a href="{{ url_for('auditoria_v2.impacto') }}" class="btn btn-success btn-sm">
             <i class="fas fa-hourglass-half me-1"></i>Impacto do Portal (horas economizadas)
         </a>
@@ -19,6 +22,10 @@
     <li class="nav-item">
         <a class="nav-link {% if request.endpoint == 'auditoria_v2.painel' %}active{% endif %}"
            href="{{ url_for('auditoria_v2.painel') }}"><i class="fas fa-chart-line me-1"></i>Painel</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if request.endpoint in ['auditoria_v2.uso', 'auditoria_v2.uso_aplicativo'] %}active{% endif %}"
+           href="{{ url_for('auditoria_v2.uso') }}"><i class="fas fa-chart-bar me-1"></i>Uso dos Aplicativos</a>
     </li>
     <li class="nav-item">
         <a class="nav-link {% if request.endpoint in ['auditoria_v2.atividades', 'auditoria_v2.atividade'] %}active{% endif %}"
@@ -41,3 +48,40 @@
            href="{{ url_for('auditoria_v2.configuracoes') }}"><i class="fas fa-cog me-1"></i>Configurações</a>
     </li>
 </ul>
+
+{# Rolagem lateral das tabelas da Auditoria V2: o style.css do portal usa overflow: hidden em
+   .table-responsive, o que esconde as colunas que não cabem. Aqui a rolagem volta a funcionar,
+   com uma barra também em cima da tabela (não precisa descer até o fim para rolar). #}
+<style>
+    .table-responsive { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .table-responsive > .table > thead th { white-space: nowrap; }
+    .aud-rolagem-topo { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .aud-rolagem-topo > div { height: 1px; }
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.table-responsive').forEach(function (corpo) {
+        if (corpo.parentElement.closest('.table-responsive')) { return; }
+        var topo = document.createElement('div');
+        topo.className = 'aud-rolagem-topo';
+        topo.setAttribute('aria-hidden', 'true');
+        topo.appendChild(document.createElement('div'));
+        corpo.parentNode.insertBefore(topo, corpo);
+        function ajustar() {
+            topo.firstChild.style.width = corpo.scrollWidth + 'px';
+            topo.style.display = corpo.scrollWidth > corpo.clientWidth + 1 ? '' : 'none';
+        }
+        topo.addEventListener('scroll', function () {
+            if (corpo.scrollLeft !== topo.scrollLeft) { corpo.scrollLeft = topo.scrollLeft; }
+        });
+        corpo.addEventListener('scroll', function () {
+            if (topo.scrollLeft !== corpo.scrollLeft) { topo.scrollLeft = corpo.scrollLeft; }
+        });
+        window.addEventListener('resize', ajustar);
+        if (window.ResizeObserver && corpo.firstElementChild) {
+            new ResizeObserver(ajustar).observe(corpo.firstElementChild);
+        }
+        ajustar();
+    });
+});
+</script>

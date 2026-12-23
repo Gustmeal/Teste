@@ -226,3 +226,15 @@ CREATE INDEX [IX_AUD_TB001_IMPACTO] ON [BDG].[AUD_TB001_REQUISICAO] ([DT_INICIO]
     INCLUDE ([USUARIO_ID], [USUARIO_AREA], [BLUEPRINT], [TIPO_ACAO]);
 END;
 GO
+
+/* ---------------------------------------------------------------------
+   Uso dos Aplicativos - índice de cobertura (OPCIONAL, rodar uma vez).
+   A tela funciona sem ele; com muito histórico, fica mais rápida.
+   --------------------------------------------------------------------- */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AUD_TB001_USO'
+               AND object_id = OBJECT_ID('BDG.AUD_TB001_REQUISICAO'))
+BEGIN
+CREATE INDEX [IX_AUD_TB001_USO] ON [BDG].[AUD_TB001_REQUISICAO] ([USUARIO_ID], [DT_INICIO])
+    INCLUDE ([BLUEPRINT], [ROTA], [TIPO_ACAO], [AJAX], [USUARIO_NOME], [USUARIO_AREA]);
+END;
+GO

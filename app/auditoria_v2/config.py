@@ -48,6 +48,11 @@ CONFIG_INICIAL = [
     ('IMPACTO_HORAS_DIA', '8',
      'Impacto do Portal: horas de uma jornada de trabalho (para converter horas economizadas em '
      'dias e em pessoas em tempo integral).'),
+    ('USO_PAUSA_MAX_MIN', '15',
+     'Uso dos Aplicativos: intervalo máximo, em minutos, entre duas ações da mesma pessoa para contar '
+     'como uso contínuo. Acima disso considera que ela parou.'),
+    ('USO_ULTIMA_ACAO_MIN', '1',
+     'Uso dos Aplicativos: minutos contados para a última ação antes de uma pausa.'),
     ('IMPACTO_CUSTO_HORA', '0',
      'Impacto do Portal: custo médio da hora de trabalho em R$ (ex.: 85,50). 0 = não mostra valor em R$.'),
 ]

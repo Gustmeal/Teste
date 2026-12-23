@@ -12,6 +12,8 @@ Telas da Auditoria V2 (somente administradores).
     /auditoria/v2/configuracoes       -> parâmetros e nomes dos aplicativos
     /auditoria/v2/impacto             -> horas economizadas, mapa de uso e dependência por área
     /auditoria/v2/impacto/estimativas -> tempo manual x tempo no portal por aplicativo
+    /auditoria/v2/uso                 -> aplicativos mais e menos usados, tempo de uso e horários
+    /auditoria/v2/uso/<aplicativo>    -> quem usa um aplicativo, em qual subaplicativo e por quanto tempo
 
 Todas as opções de filtros e rótulos vêm do banco ou do backend.
 Compatível com Python 3.9 e 3.12.
@@ -747,3 +749,136 @@ def impacto_estimativas():
         'auditoria_v2/impacto_estimativas.html', linhas=linhas, aplicativos=aplicativos,
         sem_estimativa=sem_estimativa, unidades=calc.UNIDADES, unidades_curtas=calc.UNIDADES_CURTAS,
         ini90=ini90, fim90=fim90, app_sel=request.args.get('app', ''))
+
+
+# ======================================================================
+# Uso dos aplicativos: mais e menos usados, quem usa, tempo e horários
+# ======================================================================
+OPCOES_PERIODO_USO = [('7d', 'Últimos 7 dias'), ('30d', 'Últimos 30 dias'), ('90d', 'Últimos 90 dias'),
+                      ('mes', 'Mês atual'), ('mes_ant', 'Mês anterior'), ('ano', 'Ano atual'),
+                      ('outro', 'Personalizado')]
+
+
+def _filtros_uso():
+    """(atalho, início, fim, área, usuário) dos filtros das telas de uso."""
+    hoje = datetime.now().date()
+    atalho = request.args.get('periodo', '30d')
+    if atalho not in [p for p, _r in OPCOES_PERIODO_USO]:
+        atalho = '30d'
+    fim = hoje
+    if atalho in ('7d', '30d', '90d'):
+        ini = hoje - timedelta(days=int(atalho[:-1]) - 1)
+    elif atalho == 'mes':
+        ini = hoje.replace(day=1)
+    elif atalho == 'mes_ant':
+        fim = hoje.replace(day=1) - timedelta(days=1)
+        ini = fim.replace(day=1)
+    elif atalho == 'ano':
+        ini = hoje.replace(month=1, day=1)
+    else:
+        ini, fim = _periodo_padrao(30)
+        fim = min(fim, hoje)
+        ini = min(ini, fim)
+    return (atalho, ini, fim, request.args.get('area', '').strip().upper(),
+            request.args.get('usuario_id', type=int))
+
+
+def _args_uso():
+    """Filtros que acompanham os links entre as telas de uso (sem o subaplicativo)."""
+    return dict((k, v) for k, v in request.args.items()
+                if v and k in ('periodo', 'dt_ini', 'dt_fim', 'area', 'usuario_id'))
+
+
+@auditoria_v2_bp.route('/uso')
+@login_required
+@admin_required
+def uso():
+    """Uso dos aplicativos: visão geral"""
+    from app.auditoria_v2 import uso as calc
+
+    atalho, ini, fim, area, usuario_id = _filtros_uso()
+    try:
+        resultado = calc.montar_geral(ini, fim, area, usuario_id)
+    except Exception as erro:
+        db.session.rollback()
+        flash('Erro ao calcular o uso dos aplicativos: {}'.format(erro), 'danger')
+        return redirect(url_for('auditoria_v2.painel'))
+    return render_template('auditoria_v2/uso.html', r=resultado, ini=ini, fim=fim, atalho=atalho,
+                           opcoes_periodo=OPCOES_PERIODO_USO, args=_args_uso())
+
+
+@auditoria_v2_bp.route('/uso/<chave>')
+@login_required
+@admin_required
+def uso_aplicativo(chave):
+    """Uso de um aplicativo: quem usa, subaplicativos, tempo e horários"""
+    from app.auditoria_v2 import uso as calc
+
+    atalho, ini, fim, area, usuario_id = _filtros_uso()
+    try:
+        resultado = calc.montar_aplicativo(chave, ini, fim, area, usuario_id, request.args.get('sub', ''))
+    except Exception as erro:
+        db.session.rollback()
+        flash('Erro ao calcular o uso do aplicativo: {}'.format(erro), 'danger')
+        return redirect(url_for('auditoria_v2.uso'))
+    if resultado is None:
+        flash('Aplicativo não encontrado.', 'warning')
+        return redirect(url_for('auditoria_v2.uso'))
+    return render_template('auditoria_v2/uso_aplicativo.html', r=resultado, ini=ini, fim=fim, atalho=atalho,
+                           opcoes_periodo=OPCOES_PERIODO_USO, args=_args_uso())
+
+
+@auditoria_v2_bp.route('/uso-exportar')
+@login_required
+@admin_required
+def exportar_uso():
+    """Exporta o uso dos aplicativos para Excel"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    from app.auditoria_v2 import uso as calc
+
+    _atalho, ini, fim, area, usuario_id = _filtros_uso()
+    geral = calc.montar_geral(ini, fim, area, usuario_id)
+    subs, detalhe = calc.linhas_exportacao(ini, fim, area, usuario_id)
+    wb = Workbook()
+
+    def _horas(item):
+        return round(item['seg'] / 3600.0, 2)
+
+    def _medidas(item):
+        return [_horas(item), round(item['media_seg'] / 60.0, 1), item['pessoas'], item['dias'], item['acoes'],
+                item['gravacoes'], item['exportacoes'], item['erros'], item['ultima']]
+
+    colunas_medidas = [('Tempo de uso (h)', 14), ('Média por pessoa no dia (min)', 16), ('Pessoas', 10),
+                       ('Dias com uso', 12), ('Ações', 10), ('Gravações', 11), ('Exportações', 12), ('Erros', 8),
+                       ('Último uso', 18)]
+
+    def _aba(ws, titulo, colunas, linhas):
+        ws.title = titulo
+        for i, (nome, largura) in enumerate(colunas, start=1):
+            cel = ws.cell(row=1, column=i, value=nome)
+            cel.font = Font(bold=True, color='FFFFFF')
+            cel.fill = PatternFill('solid', fgColor='1F4E79')
+            ws.column_dimensions[cel.column_letter].width = largura
+        for linha in linhas:
+            ws.append(linha)
+            if isinstance(linha[-1], datetime):
+                ws.cell(row=ws.max_row, column=len(linha)).number_format = 'dd/mm/yyyy hh:mm'
+        ws.freeze_panes = 'A2'
+        ws.auto_filter.ref = ws.dimensions
+
+    _aba(wb.active, 'Aplicativos', [('Aplicativo', 32), ('Categoria', 24), ('% do tempo', 11)] + colunas_medidas,
+         [[a['nome'], a['categoria'], a['pct']] + _medidas(a) for a in geral['apps']])
+    _aba(wb.create_sheet(), 'Subaplicativos', [('Aplicativo', 28), ('Subaplicativo', 36)] + colunas_medidas,
+         [[s['app'], s['parte']] + _medidas(s) for s in subs])
+    _aba(wb.create_sheet(), 'Pessoa x aplicativo',
+         [('Pessoa', 34), ('Área', 12), ('Aplicativo', 30), ('Subaplicativo', 34)] +
+         [c for c in colunas_medidas if c[0] != 'Pessoas'],
+         [[d['nome'], d['area'], d['app'], d['parte']] + _medidas(d)[:2] + _medidas(d)[3:] for d in detalhe])
+    saida = BytesIO()
+    wb.save(saida)
+    saida.seek(0)
+    nome = 'uso_aplicativos_{}_{}.xlsx'.format(ini.strftime('%Y%m%d'), fim.strftime('%Y%m%d'))
+    return send_file(saida, as_attachment=True, download_name=nome,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

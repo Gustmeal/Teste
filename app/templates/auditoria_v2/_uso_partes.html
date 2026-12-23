@@ -1,0 +1,315 @@
+{# Blocos comuns às telas de Uso dos Aplicativos (macros) #}
+
+{% macro variacao(v) -%}
+{%- if v -%}
+    {%- if v.sentido == 'novo' -%}<span class="uso-var" title="Sem uso no período anterior"><i class="fas fa-star me-1"></i>novo uso</span>
+    {%- elif v.sentido == 'igual' -%}<span class="uso-var"><i class="fas fa-minus me-1"></i>igual</span>
+    {%- else -%}<span class="uso-var uso-{{ v.sentido }}"><i class="fas fa-arrow-{{ 'up' if v.sentido == 'sobe' else 'down' }} me-1"></i>{{ v.pct|abs|mil }}%</span>
+    {%- endif -%}
+{%- else -%}<span class="uso-var">-</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro numero(rotulo, valor, detalhe='', icone='', link='') -%}
+<div class="uso-num">
+    <div class="uso-num-rotulo"><i class="fas {{ icone }}" aria-hidden="true"></i>{{ rotulo }}</div>
+    <div class="uso-num-valor">{% if link %}<a href="{{ link }}">{{ valor }}</a>{% else %}{{ valor }}{% endif %}</div>
+    <div class="uso-num-detalhe">{{ detalhe }}</div>
+</div>
+{%- endmacro %}
+
+{% macro filtros(acao, r, ini, fim, atalho, opcoes_periodo, args, sub='') -%}
+<form method="GET" action="{{ acao }}" class="uso-painel uso-filtros" id="usoFiltros">
+    <div>
+        <label class="form-label small mb-1 fw-semibold" for="usoPeriodo">Período</label>
+        <select id="usoPeriodo" name="periodo" class="form-select form-select-sm">
+            {% for valor, rotulo in opcoes_periodo %}<option value="{{ valor }}" {% if valor == atalho %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+        </select>
+    </div>
+    <div id="usoDatas" {% if atalho != 'outro' %}hidden{% endif %}>
+        <label class="form-label small mb-1 fw-semibold" for="usoIni">De / até</label>
+        <div class="d-flex" style="gap: 6px;">
+            <input type="date" id="usoIni" name="dt_ini" class="form-control form-control-sm" value="{{ ini.strftime('%Y-%m-%d') }}" {% if atalho != 'outro' %}disabled{% endif %}>
+            <input type="date" name="dt_fim" aria-label="Até" class="form-control form-control-sm" value="{{ fim.strftime('%Y-%m-%d') }}" {% if atalho != 'outro' %}disabled{% endif %}>
+        </div>
+    </div>
+    <div>
+        <label class="form-label small mb-1 fw-semibold" for="usoArea">Área</label>
+        <select id="usoArea" name="area" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            {% for a in r.opcoes_area %}<option value="{{ a }}" {% if a == r.area %}selected{% endif %}>{{ a }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label class="form-label small mb-1 fw-semibold" for="usoPessoa">Pessoa</label>
+        <select id="usoPessoa" name="usuario_id" class="form-select form-select-sm" style="max-width: 260px;">
+            <option value="">Todas</option>
+            {% for p in r.opcoes_pessoa %}<option value="{{ p.id }}" {% if p.id == r.usuario_id %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
+        </select>
+    </div>
+    {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
+    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter me-1"></i>Aplicar</button>
+    {% if args %}<a href="{{ acao }}" class="btn btn-outline-secondary btn-sm">Limpar</a>{% endif %}
+    <a href="{{ url_for('auditoria_v2.exportar_uso', **args) }}" class="btn btn-success btn-sm ms-md-auto js-ignore-loading">
+        <i class="fas fa-file-excel me-1"></i>Exportar Excel
+    </a>
+    <div class="uso-periodo">
+        {{ ini.strftime('%d/%m/%Y') }} a {{ fim.strftime('%d/%m/%Y') }}
+        {% if r.tem_anterior %}· setas comparam com {{ r.periodo_anterior }}{% elif r.historico %}· a auditoria registra desde {{ r.historico.strftime('%d/%m/%Y') }}, ainda sem período anterior completo para comparar{% endif %}
+        · dados das {{ r.atualizado }}
+    </div>
+</form>
+{%- endmacro %}
+
+{% macro evolucao(e) -%}
+<section class="uso-painel">
+    <h2 class="uso-titulo">Tempo de uso por {{ 'semana' if e.semanal else 'dia' }}</h2>
+    <p class="uso-sub">Maior valor: {{ e.maior }}. Passe o mouse para ver o detalhe.</p>
+    <div class="uso-colunas" role="img" aria-label="Tempo de uso por {{ 'semana' if e.semanal else 'dia' }}">
+        {% for p in e.pontos %}
+        <div class="uso-coluna" data-dica="{{ p.titulo }}|{{ p.tempo }}|{{ p.pessoas }} pessoa(s), {{ p.acoes|mil }} ações">
+            <div class="uso-coluna-area"><div class="uso-coluna-barra" style="height: {{ p.pct }}%;"></div></div>
+            <div class="uso-coluna-rotulo">{{ p.rotulo if p.mostrar else '' }}</div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{%- endmacro %}
+
+{% macro horarios(h) -%}
+<section class="uso-painel">
+    <h2 class="uso-titulo">Em que horários usam</h2>
+    {% if h %}
+    <p class="uso-sub">Horário mais comum: <strong>{{ h.pico }}</strong>. Dia com mais uso: <strong>{{ h.pico_dia }}</strong>. Quanto mais forte a cor, mais tempo de uso.</p>
+    <div class="uso-mapa-rolagem">
+        <table class="uso-mapa">
+            <thead><tr><td></td>{% for x in h.horas %}<th scope="col">{{ '%02d'|format(x) }}h</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for l in h.linhas %}
+                <tr><th scope="row">{{ l.dia }}</th>
+                {% for c in l.celulas %}<td><div class="uso-cel" style="--n: {{ c.nivel }}%;" data-dica="{{ l.dia }}, {{ '%02d'|format(c.hora) }}h|{{ c.tempo if c.seg else 'sem uso' }}|{{ c.pessoas }} pessoa(s)" aria-label="{{ c.tempo }}"></div></td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}<p class="uso-vazio">Sem uso no período.</p>{% endif %}
+</section>
+{%- endmacro %}
+
+{% macro como_calcula(r) -%}
+<details class="uso-painel uso-calculo">
+    <summary>Como o tempo é calculado</summary>
+    <p>O tempo de uma ação é o intervalo até a próxima ação da mesma pessoa no portal. Se passar de {{ r.pausa }} minutos sem nenhuma ação,
+       o portal entende que ela parou e conta só {{ r.final }} minuto. Duas abas abertas ao mesmo tempo não contam em dobro.</p>
+    <p>É uma estimativa: quem fica mais de {{ r.pausa }} minutos só lendo uma tela, sem clicar, aparece com menos tempo do que ficou.
+       Chamadas automáticas (avisos, chat e presença) não contam. Os dois valores podem ser alterados em
+       <a href="{{ url_for('auditoria_v2.configuracoes') }}">Configurações</a>
+       (<code>USO_PAUSA_MAX_MIN</code> e <code>USO_ULTIMA_ACAO_MIN</code>).</p>
+    <p class="mb-0"><strong>Média por pessoa no dia</strong> é o tempo total dividido pelos dias em que cada pessoa usou: quanto alguém costuma ficar no dia em que abre o aplicativo.</p>
+</details>
+{%- endmacro %}
+
+{% macro estilos() -%}
+<style>
+.uso { --u-fundo: #fff; --u-borda: #e3e5ec; --u-texto: #22252e; --u-suave: #626878; --u-trilho: #eeeff5; --u-cor: #5a50e0; --u-sobe: #14713d; --u-desce: #b3261e; color: var(--u-texto); }
+[data-theme="dark"] .uso { --u-fundo: #1e1e28; --u-borda: #383a4a; --u-texto: #e6e8ef; --u-suave: #a5abbb; --u-trilho: #2b2d3b; --u-cor: #8f87ff; --u-sobe: #6fd39a; --u-desce: #ff9d94; }
+.uso-painel { background: var(--u-fundo); border: 1px solid var(--u-borda); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; min-width: 0; }
+.uso-grade { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.uso-grade.iguais { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.uso-grade.iguais > .uso-painel { height: calc(100% - 16px); }
+.uso .uso-titulo { font-size: 1.05rem; font-weight: 600; margin: 0 0 4px; color: var(--u-texto); }
+.uso p.uso-sub, .uso p.uso-vazio { font-size: .86rem; color: var(--u-suave) !important; font-weight: 400 !important; text-shadow: none !important; margin: 0 0 14px; }
+.uso p.uso-vazio { margin: 8px 0; }
+.uso-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 20px; }
+.uso-periodo { flex-basis: 100%; font-size: .82rem; color: var(--u-suave); }
+.uso-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); padding: 6px 0; }
+.uso-num { padding: 12px 20px; border-left: 1px solid var(--u-borda); min-width: 0; }
+.uso-num:first-child { border-left: 0; }
+.uso-num-rotulo { font-size: .82rem; color: var(--u-suave); }
+.uso-num-rotulo i { width: 1.3em; margin-right: 4px; }
+.uso-num-valor { font-size: 1.45rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.uso-num-valor a { color: inherit; }
+.uso-num-detalhe { font-size: .82rem; color: var(--u-suave); }
+.uso-var { font-size: .82rem; color: var(--u-suave); white-space: nowrap; }
+.uso-var.uso-sobe { color: var(--u-sobe); } .uso-var.uso-desce { color: var(--u-desce); }
+.uso-medidas { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.uso-medidas button { border: 1px solid var(--u-borda); background: transparent; color: var(--u-texto); border-radius: 6px; padding: 4px 12px; font-size: .85rem; }
+.uso-medidas button[aria-pressed="true"] { background: var(--u-cor); border-color: var(--u-cor); color: #fff; }
+[data-theme="dark"] .uso-medidas button[aria-pressed="true"] { color: #14141d; }
+.uso-barras { list-style: none; margin: 0; padding: 0; }
+.uso-barras a { display: grid; grid-template-columns: 26px minmax(110px, 230px) minmax(40px, 1fr) 96px; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 6px; color: var(--u-texto); text-decoration: none; font-size: .9rem; }
+.uso-barras a:hover, .uso-barras a:focus-visible { background: var(--u-trilho); }
+.uso-barras a.ativo { background: var(--u-trilho); box-shadow: inset 0 0 0 1px var(--u-cor); }
+.uso-pos { color: var(--u-suave); text-align: right; font-variant-numeric: tabular-nums; }
+.uso-nome { overflow-wrap: anywhere; }
+.uso-nome i { width: 1.4em; color: var(--u-suave); }
+.uso-trilho { height: 14px; }
+.uso-trilho > span { display: block; height: 100%; min-width: 2px; background: var(--u-cor); border-radius: 0 4px 4px 0; transition: width .25s ease; }
+.uso-valor { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uso-lista { list-style: none; margin: 0; padding: 0; font-size: .9rem; }
+.uso-lista li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--u-borda); }
+.uso-lista li:first-child { border-top: 0; }
+.uso-lista small { color: var(--u-suave); white-space: nowrap; }
+.uso a:not(.btn) { color: var(--u-cor); }
+.uso .uso-barras a, .uso .uso-num-valor a { color: var(--u-texto); }
+.uso-colunas { display: flex; gap: 2px; height: 200px; }
+.uso-coluna { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.uso-coluna:hover .uso-coluna-area { background: var(--u-trilho); }
+.uso-coluna-area { flex: 1; display: flex; align-items: flex-end; border-bottom: 1px solid var(--u-borda); }
+.uso-coluna-barra { width: 100%; max-width: 26px; margin: 0 auto; background: var(--u-cor); border-radius: 4px 4px 0 0; }
+.uso-coluna-rotulo { height: 20px; font-size: .74rem; color: var(--u-suave); text-align: center; white-space: nowrap; overflow: visible; display: flex; justify-content: center; padding-top: 3px; }
+.uso-mapa-rolagem { overflow-x: auto; }
+.uso-mapa { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: .76rem; }
+.uso-mapa th { font-weight: 500; color: var(--u-suave); text-align: center; padding: 0 2px; }
+.uso-mapa tbody th { text-align: right; padding-right: 6px; }
+.uso-cel { height: 24px; min-width: 20px; border-radius: 3px; background: color-mix(in srgb, var(--u-cor) var(--n), var(--u-trilho)); }
+.uso-cel:hover { outline: 2px solid var(--u-texto); }
+.uso .table-responsive { box-shadow: none; border-radius: 0; background: transparent; }
+.uso .table { color: var(--u-texto); font-size: .88rem; margin-bottom: 0; --bs-table-bg: transparent; }
+.uso .table th, .uso .table td { padding: .5rem .7rem; border-color: var(--u-borda); color: var(--u-texto); }
+.uso .table thead, .uso .table thead th { background: transparent; color: var(--u-suave); font-weight: 600; }
+.uso .table td small { color: var(--u-suave); }
+.uso .table-responsive.uso-alta { max-height: 620px; overflow-y: auto; }
+.uso .uso-alta thead th { position: sticky; top: 0; background: var(--u-fundo) !important; z-index: 1; }
+.uso .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uso .sem-quebra { white-space: nowrap; }
+.uso th[data-ordem] button { border: 0; background: none; padding: 0; font: inherit; color: inherit; white-space: nowrap; }
+.uso th[aria-sort] button { color: var(--u-cor); }
+.uso-topo-app { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
+.uso-topo-app .uso-icone { width: 44px; height: 44px; border-radius: 10px; background: var(--u-cor); color: #fff; display: grid; place-items: center; font-size: 1.2rem; }
+[data-theme="dark"] .uso-topo-app .uso-icone { color: #14141d; }
+.uso-topo-app h2 { font-size: 1.35rem; font-weight: 700; margin: 0; color: var(--u-texto); }
+.uso-quadro td.q { text-align: center; white-space: nowrap; }
+.uso-quadro td.q span { display: block; padding: 4px 6px; border-radius: 4px; background: color-mix(in srgb, var(--u-cor) calc(var(--n) * .45), transparent); }
+.uso-quadro thead th { white-space: normal !important; min-width: 104px; vertical-align: bottom; }
+.uso-quadro th:first-child, .uso-quadro td:first-child { position: sticky; left: 0; background: var(--u-fundo) !important; min-width: 170px; z-index: 1; }
+.uso-calculo summary { cursor: pointer; font-weight: 600; }
+.uso .uso-calculo p { font-weight: 400 !important; font-size: .88rem; color: var(--u-suave) !important; text-shadow: none !important; max-width: 85ch; margin: 10px 0; }
+.uso-dica { position: fixed; z-index: 2000; pointer-events: none; background: #14141d; color: #fff; border: 1px solid #4a4c60; border-radius: 6px; padding: 7px 10px; font-size: .82rem; line-height: 1.4; max-width: 260px; }
+.uso-dica strong { display: block; font-size: .95rem; }
+@media (max-width: 991px) { .uso-grade, .uso-grade.iguais { grid-template-columns: minmax(0, 1fr); gap: 0; } .uso-grade.iguais > .uso-painel { height: auto; } }
+@media (max-width: 575px) {
+    .uso-painel { padding: 14px; }
+    .uso-barras a { grid-template-columns: 20px minmax(0, 1fr) 90px; }
+    .uso-barras .uso-trilho { grid-column: 2 / -1; grid-row: 2; height: 8px; }
+    .uso-num { border-left: 0; padding: 10px 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .uso-trilho > span { transition: none; } }
+</style>
+{%- endmacro %}
+
+{% macro comportamento() -%}
+<script>
+(function () {
+    // Datas só aparecem (e só são enviadas) no período personalizado
+    var periodo = document.getElementById('usoPeriodo');
+    var datas = document.getElementById('usoDatas');
+    if (periodo && datas) {
+        periodo.addEventListener('change', function () {
+            var outro = periodo.value === 'outro';
+            datas.hidden = !outro;
+            datas.querySelectorAll('input').forEach(function (i) { i.disabled = !outro; });
+        });
+    }
+    var form = document.getElementById('usoFiltros');
+    if (form) {
+        form.addEventListener('submit', function () {   // endereço limpo: sem filtros vazios
+            form.querySelectorAll('select').forEach(function (s) { if (!s.value) { s.disabled = true; } });
+        });
+        window.addEventListener('pageshow', function () {
+            form.querySelectorAll('select').forEach(function (s) { s.disabled = false; });
+        });
+    }
+
+    // Dica ao passar o mouse nos gráficos
+    var dica = document.createElement('div');
+    dica.className = 'uso-dica';
+    dica.hidden = true;
+    document.body.appendChild(dica);
+    document.addEventListener('mousemove', function (e) {
+        var alvo = e.target.closest ? e.target.closest('[data-dica]') : null;
+        if (!alvo) { dica.hidden = true; return; }
+        var partes = alvo.getAttribute('data-dica').split('|');
+        dica.textContent = '';
+        [['div', partes[0]], ['strong', partes[1]], ['div', partes[2]]].forEach(function (p) {
+            if (!p[1]) { return; }
+            var el = document.createElement(p[0]);
+            el.textContent = p[1];
+            dica.appendChild(el);
+        });
+        dica.hidden = false;
+        var x = Math.min(e.clientX + 14, window.innerWidth - dica.offsetWidth - 8);
+        var y = e.clientY - dica.offsetHeight - 10;
+        dica.style.left = Math.max(8, x) + 'px';
+        dica.style.top = (y < 8 ? e.clientY + 18 : y) + 'px';
+    });
+
+    // Troca a medida das barras (tempo, pessoas, ações, dias)
+    document.querySelectorAll('[data-medidas]').forEach(function (grupo) {
+        var lista = document.getElementById(grupo.getAttribute('data-medidas'));
+        grupo.addEventListener('click', function (e) {
+            var botao = e.target.closest('button');
+            if (!botao) { return; }
+            var m = botao.getAttribute('data-medida');
+            grupo.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b === botao); });
+            Array.prototype.slice.call(lista.children).sort(function (a, b) {
+                return Number(b.getAttribute('data-' + m)) - Number(a.getAttribute('data-' + m));
+            }).forEach(function (li, i) {
+                lista.appendChild(li);
+                li.querySelector('.uso-pos').textContent = i + 1;
+                li.querySelector('.uso-trilho > span').style.width = li.getAttribute('data-barra-' + m) + '%';
+                li.querySelector('.uso-valor').textContent = li.getAttribute('data-texto-' + m);
+            });
+        });
+    });
+
+    // Ordenação das tabelas pelo cabeçalho
+    document.querySelectorAll('.uso th[data-ordem]').forEach(function (th) {
+        var botao = document.createElement('button');
+        botao.type = 'button';
+        botao.textContent = th.textContent;
+        th.textContent = '';
+        th.appendChild(botao);
+        botao.addEventListener('click', function () {
+            var tabela = th.closest('table');
+            var numero = th.getAttribute('data-ordem') === 'n';
+            var desce = th.hasAttribute('aria-sort') ? th.getAttribute('aria-sort') === 'ascending' : numero;
+            tabela.querySelectorAll('th[aria-sort]').forEach(function (o) { o.removeAttribute('aria-sort'); });
+            th.setAttribute('aria-sort', desce ? 'descending' : 'ascending');
+            var corpo = tabela.tBodies[0];
+            Array.prototype.slice.call(corpo.rows).sort(function (a, b) {
+                var va = a.cells[th.cellIndex].getAttribute('data-v') || a.cells[th.cellIndex].textContent.trim();
+                var vb = b.cells[th.cellIndex].getAttribute('data-v') || b.cells[th.cellIndex].textContent.trim();
+                var d = numero ? Number(va) - Number(vb) : va.localeCompare(vb, 'pt-BR');
+                return desce ? -d : d;
+            }).forEach(function (l) { corpo.appendChild(l); });
+        });
+    });
+})();
+</script>
+{%- endmacro %}
+
+{# Barras com troca de medida. itens: lista com seg/pessoas/acoes/usos; link(item) vem pronto em item.link #}
+{% macro barras(id, itens, links, ativo='') -%}
+<div class="uso-medidas" data-medidas="{{ id }}" role="group" aria-label="Medida do gráfico">
+    <button type="button" data-medida="seg" aria-pressed="true">Tempo de uso</button>
+    <button type="button" data-medida="pessoas" aria-pressed="false">Pessoas</button>
+    <button type="button" data-medida="usos" aria-pressed="false">Dias de uso</button>
+    <button type="button" data-medida="acoes" aria-pressed="false">Ações</button>
+</div>
+<ol class="uso-barras" id="{{ id }}">
+    {% for a in itens %}
+    <li data-seg="{{ a.seg }}" data-pessoas="{{ a.pessoas }}" data-usos="{{ a.usos }}" data-acoes="{{ a.acoes }}"
+        data-barra-seg="{{ a.barra_seg }}" data-barra-pessoas="{{ a.barra_pessoas }}" data-barra-usos="{{ a.barra_usos }}" data-barra-acoes="{{ a.barra_acoes }}"
+        data-texto-seg="{{ a.tempo }}" data-texto-pessoas="{{ a.pessoas|mil }}" data-texto-usos="{{ a.usos|mil }}" data-texto-acoes="{{ a.acoes|mil }}">
+        <a href="{{ links[a.chave] }}" {% if a.chave == ativo %}class="ativo" aria-current="true"{% endif %}
+           data-dica="{{ a.nome }}|{{ a.tempo }}|{{ a.pessoas }} pessoa(s), {{ a.acoes|mil }} ações, média de {{ a.media }} por pessoa no dia">
+            <span class="uso-pos">{{ loop.index }}</span>
+            <span class="uso-nome"><i class="fas {{ a.icone }}" aria-hidden="true"></i>{{ a.nome }}</span>
+            <span class="uso-trilho"><span style="width: {{ a.barra_seg }}%;"></span></span>
+            <span class="uso-valor">{{ a.tempo }}</span>
+        </a>
+    </li>
+    {% endfor %}
+</ol>
+{%- endmacro %}
