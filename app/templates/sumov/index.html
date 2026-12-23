@@ -165,6 +165,31 @@
             </div>
         </div>
 
+        <!-- Vencimento de Laudos -->
+        <div class="col-lg-4 col-md-6">
+            <div class="card module-card h-100 border-0">
+                {% if alerta_laudos and (alerta_laudos.vencidos or alerta_laudos.um_mes) %}
+                <div class="selo-laudos">
+                    {% if alerta_laudos.vencidos %}<span class="selo-vencido"><i class="fas fa-times-circle me-1"></i>{{ alerta_laudos.vencidos|mil }} {{ 'vencido' if alerta_laudos.vencidos == 1 else 'vencidos' }}</span>{% endif %}
+                    {% if alerta_laudos.um_mes %}<span class="selo-vencer"><i class="fas fa-hourglass-half me-1"></i>{{ alerta_laudos.um_mes|mil }} em até 1 mês</span>{% endif %}
+                </div>
+                {% endif %}
+                <div class="card-body text-center p-5">
+                    <div class="icon-wrapper icon-laudo mb-4">
+                        <i class="fas fa-file-signature fa-2x"></i>
+                    </div>
+                    <h5 class="card-title fw-bold mb-3">Vencimento de Laudos</h5>
+                    <p class="card-text text-muted mb-4">
+                        Alertas dos laudos vencidos e a vencer dos imóveis, com filtros por prazo e situação
+                    </p>
+                    <a href="{{ url_for('sumov.vencimento_laudos') }}"
+                       class="btn btn-laudo btn-lg w-100 text-white">
+                        <i class="fas fa-arrow-right me-2"></i>Acessar
+                    </a>
+                </div>
+            </div>
+        </div>
+
     </div>
 
     <!-- Footer -->
@@ -444,6 +469,15 @@
     align-items: center;
     justify-content: center;
     }
+    /* Vencimento de Laudos - Vermelho */
+    .icon-laudo { background: #c92a2a; color: white; box-shadow: 0 8px 25px rgba(201, 42, 42, 0.35); }
+    .btn-laudo { background: #c92a2a; border: none; color: #ffffff; }
+    .btn-laudo:hover, .btn-laudo:focus, .btn-laudo:active { background: #a51d1d; color: #ffffff; }
+    .selo-laudos { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; display: flex; justify-content: space-between; gap: 6px; }
+    .selo-laudos span { border-radius: 6px; padding: 3px 9px; font-size: 0.78rem; font-weight: 600; }
+    .selo-vencido { background: #c92a2a; color: #ffffff; }
+    .selo-vencer { background: #ffe0b2; color: #1b1f2b; margin-left: auto; }
+
         /* Movimentação de Imóvel - Laranja */
     .icon-orange {
         background: linear-gradient(135deg, #fd7e14 0%, #c85e02 100%);

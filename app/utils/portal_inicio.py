@@ -135,7 +135,7 @@ APLICATIVOS = [
     {'chave': 'sumov', 'categoria': 'contratos', 'endpoint': 'sumov.index',
      'sistema': 'sumov', 'nome': 'SUMOV', 'icone': 'fa-building',
      'gradiente': 'gradient-pink', 'selo': 'ativo',
-     'descricao': 'Gestão de contratos e imóveis', 'palavras': 'imóveis ans despesas'},
+     'descricao': 'Gestão de contratos e imóveis', 'palavras': 'imóveis ans despesas laudos vencimento'},
     {'chave': 'fatura_caixa', 'categoria': 'contratos', 'endpoint': 'fatura_caixa.index',
      'sistema': None, 'nome': 'Fatura Caixa', 'icone': 'fa-file-invoice-dollar',
      'gradiente': 'gradient-cyan', 'selo': 'novo',

@@ -67,10 +67,12 @@ def index():
         RelacaoImovelContratoParcelamento.CREATED_AT.desc()
     ).limit(5).all()
 
+    from app.utils.laudos import alerta_menu
     return render_template('sumov/index.html',
                            total_vinculacoes=total_vinculacoes,
                            vinculacoes_mes=vinculacoes_mes,
-                           ultimas_vinculacoes=ultimas_vinculacoes)
+                           ultimas_vinculacoes=ultimas_vinculacoes,
+                           alerta_laudos=alerta_menu())
 
 
 @sumov_bp.route('/relacao-imovel-contrato')
@@ -7260,3 +7262,76 @@ def ans_glosas_alterar_tarifa():
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'message': 'Erro ao alterar a tarifa: {}'.format(str(e))})
+
+
+# =====================================================
+# VENCIMENTO DE LAUDOS
+# =====================================================
+
+LAUDOS_POR_PAGINA = 50
+
+
+@sumov_bp.route('/vencimento-laudos')
+@login_required
+def vencimento_laudos():
+    """Vencimento de Laudos: alertas, filtros e lista dos imóveis"""
+    from app.utils import laudos as calc
+
+    filtros = calc.ler_filtros(request.args)
+    try:
+        todos = calc.buscar_laudos()
+        erro = False
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        traceback.print_exc()
+        flash('Erro ao consultar os laudos: {}'.format(str(e)), 'danger')
+        todos, erro = [], True
+
+    base = calc.filtrar_cadastro(todos, filtros)
+    itens = calc.ordenar(calc.filtrar_prazo(base, filtros), filtros['ordem'], filtros['dir'])
+    paginas = max(1, (len(itens) + LAUDOS_POR_PAGINA - 1) // LAUDOS_POR_PAGINA)
+    pagina = min(max(request.args.get('pagina', 1, type=int) or 1, 1), paginas)
+    inicio = (pagina - 1) * LAUDOS_POR_PAGINA
+
+    args = calc.filtros_para_url(filtros)
+    # Links dos cartões e do gráfico: mantêm os filtros do imóvel e trocam só o prazo
+    args_cadastro = dict((k, v) for k, v in args.items() if k in ('imovel', 'situacao', 'valor'))
+    return render_template(
+        'sumov/vencimento_laudos/index.html',
+        itens=itens[inicio:inicio + LAUDOS_POR_PAGINA], total_filtrado=len(itens), inicio=inicio,
+        pagina=pagina, paginas=paginas, resumo=calc.resumir(base), erro=erro,
+        situacoes=sorted(set(x['situacao'] for x in todos if x['situacao'])),
+        filtros=filtros, args=args, args_cadastro=args_cadastro,
+        faixas=calc.FAIXAS, prazos=calc.PRAZOS,
+        regra={'limite': calc.moeda(calc.LIMITE_VALOR), 'acima': calc.ANOS_ACIMA, 'ate': calc.ANOS_ATE})
+
+
+@sumov_bp.route('/vencimento-laudos/exportar')
+@login_required
+def vencimento_laudos_exportar():
+    """Exporta o Vencimento de Laudos para Excel, com os filtros da tela"""
+    from app.utils import laudos as calc
+
+    filtros = calc.ler_filtros(request.args)
+    try:
+        base = calc.filtrar_cadastro(calc.buscar_laudos(), filtros)
+        itens = calc.ordenar(calc.filtrar_prazo(base, filtros), filtros['ordem'], filtros['dir'])
+        arquivo = calc.gerar_excel(itens, filtros, current_user.nome)
+        registrar_log(
+            acao='exportar',
+            entidade='vencimento_laudos',
+            entidade_id=None,
+            descricao='Exportação Excel de Vencimento de Laudos - {} registros ({})'.format(
+                len(itens), calc.descrever_filtros(filtros))[:255]      # tamanho da coluna
+        )
+        return send_file(
+            arquivo, as_attachment=True,
+            download_name='vencimento_laudos_{}.xlsx'.format(datetime.now().strftime('%Y%m%d_%H%M')),
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        traceback.print_exc()
+        flash('Erro ao exportar os laudos: {}'.format(str(e)), 'danger')
+        return redirect(url_for('sumov.vencimento_laudos', **calc.filtros_para_url(filtros)))

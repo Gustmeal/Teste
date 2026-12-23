@@ -26,7 +26,7 @@ APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_conta
                             # SUMOV: uma página por subaplicativo
                             'sumov_despesas', 'sumov_siscalculo', 'sumov_deliberacao',
                             'sumov_penalidade_ans', 'sumov_analise_ocorrencias', 'sumov_ans_glosas',
-                            'sumov_vendas', 'sumov_movimentacao')
+                            'sumov_vendas', 'sumov_movimentacao', 'sumov_laudos')
 
 
 def obter_documentacao(chave):

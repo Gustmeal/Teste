@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+
+{% block title %}Vencimento de Laudos - SUMOV{% endblock %}
+
+{% macro selo(x) -%}
+{% set f = faixas[x.faixa] %}<span class="vl-selo" style="--f:{{ f.cor }};--fc:{{ f.claro }}"><i class="fas {{ f.icone }}" aria-hidden="true"></i>{{ x.texto }}</span>
+{%- endmacro %}
+
+{% macro coluna(campo, nome, classe='') -%}
+{% set atual = filtros.ordem == campo %}
+{% set nova = 'desc' if atual and filtros.dir == 'asc' else 'asc' %}
+<th class="{{ classe }}" {% if atual %}aria-sort="{{ 'ascending' if filtros.dir == 'asc' else 'descending' }}"{% endif %}>
+    <a href="{{ url_for('sumov.vencimento_laudos', **dict(args, ordem=campo, dir=nova)) }}#lista">{{ nome }}
+        <i class="fas {{ ('fa-sort-up' if filtros.dir == 'asc' else 'fa-sort-down') if atual else 'fa-sort' }}" aria-hidden="true"></i></a>
+</th>
+{%- endmacro %}
+
+{% block content %}
+<style>
+    .vl { --vl-sup:#fff; --vl-tx:#1f2937; --vl-sv:#5b6275; --vl-ln:#dfe3ee; --vl-lv:#f4f6fc; --vl-az:#2f4bc0; color:var(--vl-tx); }
+    [data-theme="dark"] .vl { --vl-sup:#1d2130; --vl-tx:#e6eaf5; --vl-sv:#a5aec4; --vl-ln:#343b52; --vl-lv:#262b3d; --vl-az:#9db0ff; }
+    .vl-bloco { background:var(--vl-sup); border:1px solid var(--vl-ln); border-radius:14px; padding:1.15rem 1.25rem; margin-bottom:1.1rem; }
+    .vl-bloco h2 { font-size:1.05rem; font-weight:700; margin:0 0 .85rem; color:var(--vl-tx) !important; }
+    .vl-nota { color:var(--vl-sv) !important; font-size:.86rem; font-weight:400 !important; margin:0; }
+
+    /* Alerta principal */
+    .vl-alerta { display:flex; gap:1.1rem; align-items:center; border-left:8px solid var(--f); }
+    .vl-alerta > i { font-size:1.9rem; color:var(--f); width:2.2rem; text-align:center; flex:none; }
+    .vl-alerta-tx { flex:1; min-width:0; }
+    .vl-alerta-tx strong { display:block; font-size:1.3rem; line-height:1.3; }
+    .vl-barra { display:flex; gap:2px; height:12px; margin-top:.8rem; }
+    .vl-barra span { background:var(--f); min-width:3px; }
+    .vl-barra span:first-child { border-radius:6px 0 0 6px; } .vl-barra span:last-child { border-radius:0 6px 6px 0; }
+    .vl-barra span:only-child { border-radius:6px; }
+    .vl-legenda { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin-top:.6rem; font-size:.82rem; color:var(--vl-sv); }
+    .vl-legenda b { color:var(--vl-tx); }
+    .vl-legenda i { display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--f); margin-right:.35rem; }
+
+    /* Régua de prazos */
+    .vl-prazos { display:grid; grid-template-columns:repeat(6,1fr); gap:.7rem; margin-bottom:1.1rem; }
+    .vl-prazo { display:block; background:var(--vl-sup); border:1px solid var(--vl-ln); border-top:6px solid var(--f); border-radius:12px;
+                padding:.8rem .9rem; text-decoration:none; color:var(--vl-tx); transition:background-color .15s; }
+    .vl-prazo:hover { background:var(--vl-lv); color:var(--vl-tx); }
+    .vl-prazo:focus-visible, .vl a:focus-visible { outline:3px solid var(--vl-az); outline-offset:2px; }
+    .vl-prazo.ativo { background:var(--fc); color:#1b1f2b; border-color:var(--f); }
+    .vl-prazo span { display:flex; align-items:center; gap:.4rem; font-size:.86rem; font-weight:600; }
+    .vl-prazo span i { color:var(--f); }
+    .vl-prazo strong { display:block; font-size:1.75rem; line-height:1.25; }
+
+    /* Selo de prazo */
+    .vl-selo { display:inline-flex; align-items:center; gap:.4rem; background:var(--fc); color:#1b1f2b; border-left:4px solid var(--f);
+               border-radius:6px; padding:.25rem .6rem; font-size:.82rem; font-weight:600; white-space:nowrap; }
+    .vl-selo i { color:var(--f); }
+
+    /* Filtros */
+    .vl-filtros { display:grid; grid-template-columns:repeat(4,1fr); gap:.85rem; align-items:end; }
+    .vl-filtros label { display:block; font-size:.83rem; font-weight:600; margin-bottom:.25rem; color:var(--vl-tx); }
+    .vl-acoes { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:1rem; align-items:center; }
+
+    .vl-duas { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:1.1rem; }
+    .vl-duas > .vl-bloco { display:flex; flex-direction:column; }
+    .vl-meses { display:grid; grid-template-columns:repeat(12,1fr); gap:.4rem; flex:1; min-height:230px; }
+    .vl-mes { display:flex; flex-direction:column; justify-content:flex-end; align-items:center; text-decoration:none; color:var(--vl-sv);
+              font-size:.76rem; border-radius:8px; padding:.2rem .1rem; }
+    .vl-mes:hover { background:var(--vl-lv); color:var(--vl-tx); }
+    .vl-mes b { color:var(--vl-tx); font-size:.84rem; }
+    .vl-pilha { width:70%; max-width:34px; display:flex; flex-direction:column; gap:2px; margin:.2rem 0 .35rem; }
+    .vl-pilha span { background:var(--f); flex:none; }
+    .vl-pilha span:first-child { border-radius:4px 4px 0 0; }
+    .vl-trilho { width:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; min-height:0; }
+    .vl-proximos { list-style:none; margin:0; padding:0; }
+    .vl-proximos li { display:flex; justify-content:space-between; align-items:center; gap:.75rem; padding:.5rem 0; border-top:1px solid var(--vl-ln); }
+    .vl-proximos li:first-child { border-top:0; }
+    .vl-proximos div { min-width:0; } .vl-proximos small { color:var(--vl-sv); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+    /* Lista */
+    .vl-topo { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.85rem; }
+    .vl-topo h2 { margin:0; }
+    .vl-rolagem { overflow-x:auto; }
+    .vl-tabela { width:100%; border-collapse:collapse; font-size:.9rem; }
+    .vl-tabela th { background:var(--vl-lv); color:var(--vl-tx); padding:.6rem .7rem; white-space:nowrap; border-bottom:2px solid var(--vl-ln); text-align:left; }
+    .vl-tabela th a { color:inherit; text-decoration:none; } .vl-tabela th i { color:var(--vl-sv); margin-left:.2rem; }
+    .vl-tabela td { padding:.55rem .7rem; border-bottom:1px solid var(--vl-ln); color:var(--vl-tx); }
+    .vl-tabela tbody tr:hover td { background:var(--vl-lv); }
+    .vl-tabela .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .vl-uso { display:flex; align-items:center; gap:.5rem; min-width:120px; font-size:.8rem; color:var(--vl-sv); }
+    .vl-uso span { flex:1; height:6px; border-radius:3px; background:var(--vl-ln); overflow:hidden; }
+    .vl-uso span i { display:block; height:100%; background:var(--f); }
+    .vl-vazio { text-align:center; padding:2.2rem 1rem; color:var(--vl-sv); }
+    .vl-paginas { display:flex; justify-content:center; align-items:center; gap:.8rem; margin-top:1rem; }
+
+    @media (max-width:991px) { .vl-prazos { grid-template-columns:repeat(3,1fr); } .vl-filtros { grid-template-columns:repeat(2,1fr); } .vl-duas { grid-template-columns:minmax(0,1fr); gap:0; } }
+    @media (max-width:575px) { .vl-prazos { grid-template-columns:repeat(2,1fr); } .vl-filtros { grid-template-columns:1fr; }
+        .vl-meses { grid-template-columns:repeat(6,1fr); height:auto; } .vl-mes { min-height:140px; } .vl-alerta { align-items:flex-start; } }
+</style>
+
+<div class="container-fluid fade-in vl">
+    <a href="{{ url_for('sumov.index') }}" class="btn-back"><i class="fas fa-arrow-left"></i> Voltar ao SUMOV</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="fw-bold header-with-back mb-0"><i class="fas fa-file-signature me-2"></i> Vencimento de Laudos</h1>
+        <div class="d-flex flex-wrap gap-2">
+            {% with chave_tabelas='sumov_laudos', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+            {% if not erro %}
+            <a href="{{ url_for('sumov.vencimento_laudos_exportar', **args) }}" class="btn btn-success">
+                <i class="fas fa-file-excel me-2"></i>Exportar para Excel</a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if erro %}
+    <div class="vl-bloco vl-vazio">Não foi possível ler os laudos no banco. Tente novamente em alguns instantes.</div>
+    {% else %}
+
+    {# ---------- Alerta principal ---------- #}
+    {% set vencidos = resumo.prazos['vencido'] %}{% set mes = resumo.prazos['1m'] %}
+    {% set nivel = 'VENCIDO' if vencidos else ('D5' if resumo.prazos['5d'] else ('M1' if mes else 'OK')) %}
+    <section class="vl-bloco vl-alerta" style="--f:{{ faixas[nivel].cor }}">
+        <i class="fas {{ faixas[nivel].icone }}" aria-hidden="true"></i>
+        <div class="vl-alerta-tx">
+            <strong>
+                {% if not resumo.total %}Nenhum imóvel encontrado
+                {% elif vencidos %}{{ vencidos|mil }} {{ 'laudo vencido' if vencidos == 1 else 'laudos vencidos' }}{% if mes %} e {{ mes|mil }} {{ 'vence' if mes == 1 else 'vencem' }} em até 1 mês{% endif %}
+                {% elif mes %}{{ mes|mil }} {{ 'laudo vence' if mes == 1 else 'laudos vencem' }} em até 1 mês
+                {% else %}Nenhum laudo vencido nem a vencer em 1 mês{% endif %}
+            </strong>
+            <p class="vl-nota">{{ resumo.total|mil }} {{ 'imóvel não vendido' if resumo.total == 1 else 'imóveis não vendidos' }}{% if args_cadastro %} com os filtros escolhidos{% endif %}.
+                O laudo vale {{ regra.acima }} anos quando o valor de tabela passa de {{ regra.limite }} e {{ regra.ate }} anos até esse valor.</p>
+            {% if resumo.total %}
+            <div class="vl-barra" aria-hidden="true">
+                {% for d in resumo.distribuicao %}<span style="--f:{{ faixas[d.faixa].cor }};flex:{{ d.pct }} 1 0" title="{{ faixas[d.faixa].rotulo }}: {{ d.qtde|mil }}"></span>{% endfor %}
+            </div>
+            <div class="vl-legenda">
+                {% for d in resumo.distribuicao %}<span style="--f:{{ faixas[d.faixa].cor }}"><i></i>{{ faixas[d.faixa].rotulo }} <b>{{ d.qtde|mil }}</b></span>{% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </section>
+
+    {# ---------- Prazos: clicar filtra, clicar de novo limpa ---------- #}
+    <nav class="vl-prazos" aria-label="Filtrar por prazo">
+        {% for c, p in prazos.items() if c not in ('ok', 'sem') %}
+        {% set ativo = filtros.prazo == c %}
+        <a class="vl-prazo {{ 'ativo' if ativo }}" style="--f:{{ faixas[p.faixa].cor }};--fc:{{ faixas[p.faixa].claro }}"
+           {% if ativo %}aria-current="true"{% endif %}
+           href="{{ url_for('sumov.vencimento_laudos', **(args_cadastro if ativo else dict(args_cadastro, prazo=c))) }}">
+            <span><i class="fas {{ faixas[p.faixa].icone }}" aria-hidden="true"></i>{{ p.rotulo }}</span>
+            <strong>{{ resumo.prazos[c]|mil }}</strong>
+        </a>
+        {% endfor %}
+    </nav>
+
+    {# ---------- Filtros ---------- #}
+    <form method="GET" action="{{ url_for('sumov.vencimento_laudos') }}" class="vl-bloco" id="vlForm">
+        <h2>Filtros</h2>
+        <div class="vl-filtros">
+            <div><label for="vlSit">Situação do imóvel</label>
+                <select name="situacao" id="vlSit" class="form-select">
+                    <option value="">Todas</option>
+                    {% for s in situacoes %}<option value="{{ s }}" {{ 'selected' if s == filtros.situacao }}>{{ s }}</option>{% endfor %}
+                </select></div>
+            <div><label for="vlPrazo">Prazo</label>
+                <select name="prazo" id="vlPrazo" class="form-select">
+                    <option value="">Todos</option>
+                    {% for c, p in prazos.items() %}<option value="{{ c }}" {{ 'selected' if c == filtros.prazo }}>{{ p.rotulo }}</option>{% endfor %}
+                </select></div>
+            <div><label for="vlDias">Vence em até quantos dias</label>
+                <input type="number" name="dias" id="vlDias" class="form-control" min="0" max="99999" step="1" placeholder="Ex.: 45"
+                       value="{{ filtros.dias if filtros.dias is not none }}"></div>
+            <div><label for="vlImovel">Imóvel</label>
+                <input type="text" name="imovel" id="vlImovel" class="form-control" placeholder="Número ou parte dele" value="{{ filtros.imovel }}"></div>
+            <div><label for="vlValor">Valor de tabela</label>
+                <select name="valor" id="vlValor" class="form-select">
+                    <option value="">Todos</option>
+                    <option value="acima" {{ 'selected' if filtros.valor == 'acima' }}>Acima de {{ regra.limite }} ({{ regra.acima }} anos)</option>
+                    <option value="ate" {{ 'selected' if filtros.valor == 'ate' }}>Até {{ regra.limite }} ({{ regra.ate }} anos)</option>
+                </select></div>
+            <div><label for="vlIni">Vencimento de</label>
+                <input type="date" name="dt_ini" id="vlIni" class="form-control" value="{{ filtros.dt_ini or '' }}"></div>
+            <div><label for="vlFim">Vencimento até</label>
+                <input type="date" name="dt_fim" id="vlFim" class="form-control" value="{{ filtros.dt_fim or '' }}"></div>
+        </div>
+        <div class="vl-acoes">
+            <button class="btn btn-primary" type="submit"><i class="fas fa-filter me-2"></i>Filtrar</button>
+            {% if args %}<a class="btn btn-secondary" href="{{ url_for('sumov.vencimento_laudos') }}">Limpar filtros</a>{% endif %}
+        </div>
+    </form>
+
+    <div class="vl-duas">
+        <section class="vl-bloco">
+            <h2>Vencimentos nos próximos 12 meses</h2>
+            <div class="vl-meses">
+                {% for m in resumo.meses %}
+                <a class="vl-mes" href="{{ url_for('sumov.vencimento_laudos', **dict(args_cadastro, dt_ini=m.ini, dt_fim=m.fim)) }}#lista"
+                   aria-label="{{ m.rotulo }}: {{ m.total }} laudos"
+                   title="{{ m.rotulo }}: {{ m.total|mil }}{% for p in m.partes %}&#10;{{ faixas[p.faixa].rotulo }}: {{ p.qtde|mil }}{% endfor %}">
+                    <div style="flex:{{ 100 - m.altura }} 1 0"></div><b>{{ m.total|mil }}</b>
+                    <div class="vl-trilho" style="flex:{{ m.altura }} 1 0">
+                        <div class="vl-pilha" style="height:100%">{% for p in m.partes %}<span style="--f:{{ faixas[p.faixa].cor }};flex:{{ p.pct }} 1 0"></span>{% endfor %}</div>
+                    </div>
+                    {{ m.rotulo }}
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        <section class="vl-bloco">
+            <h2>Próximos a vencer</h2>
+            {% if resumo.proximos %}
+            <ul class="vl-proximos">
+                {% for x in resumo.proximos %}
+                <li><div><b>{{ x.imovel }}</b><small>{{ x.situacao }}</small></div>{{ selo(x) }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}<p class="vl-nota">Nenhum laudo a vencer.</p>{% endif %}
+        </section>
+    </div>
+
+    {# ---------- Lista ---------- #}
+    <section class="vl-bloco" id="lista">
+        <div class="vl-topo">
+            <h2>{{ total_filtrado|mil }} {{ 'laudo' if total_filtrado == 1 else 'laudos' }}{% if filtros.dias is not none %} {{ 'que vencem hoje' if filtros.dias == 0 else ('que vencem em até 1 dia' if filtros.dias == 1 else 'que vencem em até ' ~ filtros.dias ~ ' dias') }}{% endif %}</h2>
+            {% if total_filtrado %}<p class="vl-nota">Mostrando {{ (inicio + 1)|mil }} a {{ (inicio + itens|length)|mil }}</p>{% endif %}
+        </div>
+        {% if itens %}
+        <div class="vl-rolagem">
+            <table class="vl-tabela">
+                <thead><tr>
+                    {{ coluna('imovel', 'Imóvel') }}{{ coluna('situacao', 'Situação') }}{{ coluna('laudo', 'Data do laudo') }}
+                    {{ coluna('valor', 'Valor de tabela', 'num') }}<th>Validade</th>{{ coluna('vencimento', 'Vencimento') }}
+                    <th>Prazo</th><th class="num">Dias</th><th>Validade usada</th>
+                </tr></thead>
+                <tbody>
+                    {% for x in itens %}
+                    <tr style="--f:{{ faixas[x.faixa].cor }}">
+                        <td><b>{{ x.imovel }}</b></td>
+                        <td>{{ x.situacao }}</td>
+                        <td>{{ x.laudo.strftime('%d/%m/%Y') if x.laudo else '-' }}</td>
+                        <td class="num">{{ x.valor_fmt }}</td>
+                        <td>{{ x.anos ~ ' anos' if x.anos else '-' }}</td>
+                        <td>{{ x.vencimento.strftime('%d/%m/%Y') if x.vencimento else '-' }}</td>
+                        <td>{{ selo(x) }}</td>
+                        <td class="num">{{ x.dias|mil if x.dias is not none else '-' }}</td>
+                        <td>{% if x.usado is not none %}<div class="vl-uso"><span><i style="width:{{ x.usado }}%"></i></span>{{ x.usado }}%</div>{% else %}-{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if paginas > 1 %}
+        <nav class="vl-paginas" aria-label="Páginas">
+            {% if pagina > 1 %}<a class="btn btn-primary btn-sm" href="{{ url_for('sumov.vencimento_laudos', **dict(args, pagina=pagina - 1)) }}#lista">Anterior</a>{% endif %}
+            <span>Página {{ pagina }} de {{ paginas }}</span>
+            {% if pagina < paginas %}<a class="btn btn-primary btn-sm" href="{{ url_for('sumov.vencimento_laudos', **dict(args, pagina=pagina + 1)) }}#lista">Próxima</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <div class="vl-vazio">Nenhum laudo com esses filtros.</div>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // A quantidade de dias e o prazo pronto se excluem: preencher um limpa o outro
+    (function () {
+        var form = document.getElementById('vlForm');
+        if (!form) { return; }
+        var dias = document.getElementById('vlDias'), prazo = document.getElementById('vlPrazo');
+        dias.addEventListener('input', function () { if (dias.value !== '') { prazo.value = ''; } });
+        prazo.addEventListener('change', function () { if (prazo.value) { dias.value = ''; } });
+        // Não manda campos vazios, para a URL ficar curta
+        form.addEventListener('submit', function () {
+            form.querySelectorAll('input, select').forEach(function (c) { if (!c.value) { c.disabled = true; } });
+        });
+        window.addEventListener('pageshow', function () {
+            form.querySelectorAll(':disabled').forEach(function (c) { c.disabled = false; });
+        });
+    })();
+</script>
+{% endblock %}
