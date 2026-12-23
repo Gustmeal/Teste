@@ -469,7 +469,7 @@
       if (!info.existe) {
         faltando += 1;
         linhas.textContent = 'não localizada';
-        alvo.textContent = 'Tabela não localizada no banco ' + dados.banco + ', ou o portal não tem permissão para ver a estrutura dela.';
+        alvo.textContent = 'Tabela não localizada no banco ' + (info.banco || dados.banco) + ', ou o portal não tem permissão para ver a estrutura dela.';
         return;
       }
       linhas.textContent = info.linhas === null ? info.tipo : info.linhas.toLocaleString('pt-BR') + (info.linhas === 1 ? ' linha' : ' linhas');

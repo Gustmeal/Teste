@@ -55,7 +55,9 @@ OPERACOES = {
     'grava': 'Grava', 'atualiza': 'Atualiza', 'apaga': 'Apaga linhas', 'esvazia': 'Esvazia',
 }
 
-_RE_TABELA = re.compile(r'\[?\b(?:BDG|DEV)\]?\s*\.\s*\[?([A-Za-z]\w*)\]?', re.IGNORECASE)
+# Tabelas do BDG/DEV e as de outro banco escritas por extenso, ex.: [OUTRO_BANCO].[dbo].[tblX]
+_RE_TABELA = re.compile(r'(?:\[?\b(?:BDG|DEV)\]?|\[?\b\w+\]?\s*\.\s*\[?dbo\]?)\s*\.\s*\[?([A-Za-z]\w*)\]?',
+                        re.IGNORECASE)
 # Nome completo passado sozinho, ex.: _carregar_param('PAR_TB028_FUNDOS_INVESTIMENTOS', ...)
 _RE_NOME_SOZINHO = re.compile(r'^[A-Z]{3}(?:_[A-Z]+)*_(?:TB|VW)\d{3,4}_\w+$')
 _RE_TEMP_CRIADA = re.compile(r'(?:\bINTO|\bCREATE\s+TABLE)\s+(#{1,2}[A-Za-z]\w+)', re.IGNORECASE)
@@ -212,8 +214,8 @@ def montar_pagina(doc):
     tabelas = OrderedDict()
 
     for t in doc['tabelas']:
-        schema = t.get('schema', SCHEMA_PADRAO)
-        tabelas[t['nome']] = dict(t, temporaria=False, nome_completo='{}.{}'.format(schema, t['nome']))
+        partes = [t.get('banco'), t.get('schema', SCHEMA_PADRAO), t['nome']]
+        tabelas[t['nome']] = dict(t, temporaria=False, nome_completo='.'.join(p for p in partes if p))
     for t in doc['temporarias']:
         tabelas[t['nome']] = dict(t, temporaria=True, categoria='TEMP', nome_completo=t['nome'])
 
@@ -278,49 +280,41 @@ def _data(valor):
     return valor.strftime('%d/%m/%Y') if valor else None
 
 
-def _ler_linhas_e_datas(conn, ids):
+def _ler_linhas_e_datas(conn, ids, prefixo=''):
     """Linhas (contagem do catálogo) e datas de criação/alteração. É um complemento:
     se o usuário do banco não enxergar, a página continua com as colunas."""
     try:
         linhas = _executar_em_lotes(conn, """
             SELECT o.object_id AS OBJECT_ID, o.create_date AS CRIADA, o.modify_date AS ALTERADA,
-                   (SELECT SUM(p.rows) FROM sys.partitions p
+                   (SELECT SUM(p.rows) FROM {p}sys.partitions p
                      WHERE p.object_id = o.object_id AND p.index_id IN (0, 1)) AS LINHAS
-              FROM sys.objects o
+              FROM {p}sys.objects o
              WHERE o.object_id IN :ids
-        """, 'ids', ids)
+        """.format(p=prefixo), 'ids', ids)
         return dict((int(r['OBJECT_ID']), r) for r in linhas)
     except Exception as erro:
         logger.warning('Tabelas do aplicativo: linhas/datas indisponíveis: %s', erro)
         return {}
 
 
-def obter_estrutura(doc, forcar=False):
-    """{'banco', 'lido_em', 'tabelas': {nome: {...}}} das tabelas fixas do aplicativo."""
-    chave = doc['chave']
-    with _lock:
-        guardado = _cache_estrutura.get(chave)
-        if guardado and not forcar and time.time() - guardado[0] < TTL_ESTRUTURA_SEG:
-            return guardado[1]
-
+def _ler_grupo(conn, itens, banco, banco_externo=None):
+    """Estrutura das tabelas de um mesmo banco: {nome: {...}}. banco_externo=None é o banco do portal."""
     # (SCHEMA, NOME) em maiúsculas -> nome usado na documentação
-    pedidas = dict(((t.get('schema', SCHEMA_PADRAO).upper(), t['nome'].upper()), t['nome'])
-                   for t in doc['tabelas'])
+    pedidas = dict(((t.get('schema', SCHEMA_PADRAO).upper(), t['nome'].upper()), t['nome']) for t in itens)
+    prefixo = '[{}].'.format(banco_externo.replace(']', ']]')) if banco_externo else ''
 
-    with db.engine.connect() as conn:
-        banco = _info_banco(conn)[0]
-        dados = _ler_estrutura_banco(conn, '', sorted(set(t['nome'] for t in doc['tabelas'])))
-        por_id = {}
-        for o in dados['objetos']:
-            nome = pedidas.get((o['SCHEMA_NOME'].upper(), o['NOME'].upper()))
-            if nome:
-                por_id[int(o['OBJECT_ID'])] = (nome, (o['TIPO'] or '').strip())
-        extras = _ler_linhas_e_datas(conn, sorted(por_id)) if por_id else {}
+    dados = _ler_estrutura_banco(conn, prefixo, sorted(set(t['nome'] for t in itens)))
+    por_id = {}
+    for o in dados['objetos']:
+        nome = pedidas.get((o['SCHEMA_NOME'].upper(), o['NOME'].upper()))
+        if nome:
+            por_id[int(o['OBJECT_ID'])] = (nome, (o['TIPO'] or '').strip())
+    extras = _ler_linhas_e_datas(conn, sorted(por_id), prefixo) if por_id else {}
 
     chaves = set((int(k['OBJECT_ID']), k['COLUNA']) for k in dados['chaves']
                  if (k['TIPO'] or '').strip() == 'PK')
 
-    tabelas = dict((nome, {'existe': False, 'colunas': []}) for nome in pedidas.values())
+    tabelas = _nao_localizadas(itens, banco_externo)
     for id_obj, (nome, tipo) in por_id.items():
         extra = extras.get(id_obj) or {}
         eh_view = tipo == 'V'
@@ -357,6 +351,39 @@ def obter_estrutura(doc, forcar=False):
             'chave': (id_obj, c['NOME']) in chaves,
             'automatica': bool(c['IDENTIDADE']),
         })
+    return tabelas
+
+
+def _nao_localizadas(itens, banco_externo=None):
+    return dict((t['nome'], {'existe': False, 'colunas': [], 'banco': banco_externo}) for t in itens)
+
+
+def obter_estrutura(doc, forcar=False):
+    """{'banco', 'lido_em', 'tabelas': {nome: {...}}} das tabelas fixas do aplicativo."""
+    chave = doc['chave']
+    with _lock:
+        guardado = _cache_estrutura.get(chave)
+        if guardado and not forcar and time.time() - guardado[0] < TTL_ESTRUTURA_SEG:
+            return guardado[1]
+
+    # Tabelas do banco do portal e, à parte, as de cada outro banco ('banco' na documentação)
+    grupos = OrderedDict([(None, [])])
+    for t in doc['tabelas']:
+        grupos.setdefault(t.get('banco'), []).append(t)
+
+    tabelas = {}
+    with db.engine.connect() as conn:
+        banco = _info_banco(conn)[0]
+        for externo, itens in grupos.items():
+            try:
+                tabelas.update(_ler_grupo(conn, itens, externo or banco, externo))
+            except Exception as erro:
+                if externo is None:
+                    raise
+                # Sem acesso ao outro banco: só as tabelas dele ficam sem estrutura
+                logger.warning('Tabelas do aplicativo: sem estrutura do banco %s: %s', externo, erro)
+                conn.rollback()
+                tabelas.update(_nao_localizadas(itens, externo))
 
     resultado = {'banco': banco, 'lido_em': datetime.now().strftime('%d/%m/%Y às %H:%M'), 'tabelas': tabelas}
     with _lock:
