@@ -12,6 +12,9 @@
             </h1>
             <p class="text-muted">Sistema de comparação e vinculação de valores cobrados da Caixa com valores repassados</p>
         </div>
+        <div class="col-md-auto align-self-center">
+            {% with chave_tabelas='cobrado_repassado', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+        </div>
     </div>
 
     <div class="row">
