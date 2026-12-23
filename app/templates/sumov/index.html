@@ -5,6 +5,14 @@
 
 {% block content %}
 <div class="container py-5">
+    {% if pode_gerenciar %}
+    <!-- Só admin, moderador e Superintendente da SUMOV -->
+    <div class="d-flex justify-content-end">
+        <a href="{{ url_for('sumov.permissoes') }}" class="btn btn-sumov-perm">
+            <i class="fas fa-user-lock me-1"></i>Permissões
+        </a>
+    </div>
+    {% endif %}
     <!-- Cabeçalho Principal -->
     <div class="text-center mb-5">
         <div class="header-icon mb-4">
@@ -35,6 +43,7 @@
     <!-- Módulos do Sistema -->
     <div class="row g-4 justify-content-center">
         <!-- Despesas e Pagamentos -->
+        {% if 'sumov_despesas' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -52,9 +61,11 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
 
         <!-- SISCalculo -->
+        {% if 'sumov_siscalculo' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -72,8 +83,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
         <!-- Deliberação de Pagamento -->
+        {% if 'sumov_deliberacao' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -91,8 +104,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
         <!-- Penalidades ANS -->
+        {% if 'sumov_penalidade_ans' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -109,7 +124,9 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
+        {% if 'sumov_analise_ocorrencias' in acessos or 'sumov_ans_glosas' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -127,8 +144,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
                 <!-- Consultar Vendas -->
+        {% if 'sumov_vendas' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -146,7 +165,9 @@
                 </div>
             </div>
         </div>
+        {% endif %}
                 <!-- Movimentação de Imóvel (NOVO) -->
+        {% if 'sumov_movimentacao' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 <div class="card-body text-center p-5">
@@ -164,8 +185,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
         <!-- Vencimento de Laudos -->
+        {% if 'sumov_laudos' in acessos %}
         <div class="col-lg-4 col-md-6">
             <div class="card module-card h-100 border-0">
                 {% if alerta_laudos and (alerta_laudos.vencidos or alerta_laudos.um_mes) %}
@@ -189,6 +212,13 @@
                 </div>
             </div>
         </div>
+        {% endif %}
+
+        {% if not acessos %}
+        <div class="col-lg-6 text-center">
+            <div class="alert alert-info">Nenhum aplicativo da SUMOV está liberado para você. Peça o acesso ao Superintendente da SUMOV.</div>
+        </div>
+        {% endif %}
 
     </div>
 
@@ -469,6 +499,10 @@
     align-items: center;
     justify-content: center;
     }
+    .btn-sumov-perm { padding: .3rem .8rem; font-size: .875rem; border: 1px solid #6c63ff; color: #5046d6; background: #fff; font-weight: 500; }
+    .btn-sumov-perm:hover, .btn-sumov-perm:focus-visible { background: #6c63ff; color: #fff; }
+    [data-theme="dark"] .btn-sumov-perm { background: #252542; color: #c9c5ff; }
+
     /* Vencimento de Laudos - Vermelho */
     .icon-laudo { background: #c92a2a; color: white; box-shadow: 0 8px 25px rgba(201, 42, 42, 0.35); }
     .btn-laudo { background: #c92a2a; border: none; color: #ffffff; }

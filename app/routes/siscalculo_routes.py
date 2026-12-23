@@ -18,8 +18,11 @@ from sqlalchemy import text, bindparam
 import pandas as pd
 import io
 import os
+from app.utils.permissoes_sumov import bloquear_sem_acesso
 
 siscalculo_bp = Blueprint('siscalculo', __name__, url_prefix='/sumov/siscalculo')
+# Mesma permissão por aplicativo do menu da SUMOV
+siscalculo_bp.before_request(bloquear_sem_acesso)
 
 
 @siscalculo_bp.context_processor

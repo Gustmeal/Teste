@@ -25,8 +25,11 @@ from decimal import Decimal
 from app.models.ans_apuracao import AnsApuracao, AnsItensFaturamento
 from app.models.usuario import Empregado, Usuario
 from app.models.config_movimentacao_imovel import ConfigMovimentacaoImovel
+from app.utils import permissoes_sumov
 
 sumov_bp = Blueprint('sumov', __name__, url_prefix='/sumov')
+# Barra os aplicativos da SUMOV que foram retirados do usuário (tela Permissões)
+sumov_bp.before_request(permissoes_sumov.bloquear_sem_acesso)
 
 @sumov_bp.context_processor
 def inject_current_year():
@@ -68,11 +71,71 @@ def index():
     ).limit(5).all()
 
     from app.utils.laudos import alerta_menu
+    acessos = permissoes_sumov.acessos_do_usuario()
     return render_template('sumov/index.html',
                            total_vinculacoes=total_vinculacoes,
                            vinculacoes_mes=vinculacoes_mes,
                            ultimas_vinculacoes=ultimas_vinculacoes,
-                           alerta_laudos=alerta_menu())
+                           alerta_laudos=alerta_menu() if 'sumov_laudos' in acessos else None,
+                           acessos=acessos,
+                           pode_gerenciar=permissoes_sumov.pode_gerenciar())
+
+
+# =====================================================
+# PERMISSÕES DOS APLICATIVOS DA SUMOV
+# =====================================================
+
+@sumov_bp.route('/permissoes')
+@login_required
+def permissoes():
+    """Quem pode abrir cada aplicativo da SUMOV (admin, moderador e Superintendente da SUMOV)"""
+    if not permissoes_sumov.pode_gerenciar():
+        flash('Só administradores, moderadores e o Superintendente da SUMOV podem ver as permissões.', 'warning')
+        return redirect(url_for('sumov.index'))
+    return render_template('sumov/permissoes/index.html',
+                           apps=permissoes_sumov.aplicativos(),
+                           pessoas=permissoes_sumov.listar_pessoas())
+
+
+@sumov_bp.route('/permissoes/salvar', methods=['POST'])
+@login_required
+def permissoes_salvar():
+    """Libera ou retira aplicativos da SUMOV de uma ou mais pessoas"""
+    if not permissoes_sumov.pode_gerenciar():
+        return jsonify({'success': False, 'message': 'Você não pode alterar as permissões.'}), 403
+    dados = request.get_json(silent=True)
+    try:
+        usuarios = [int(u) for u in dados['usuarios']]
+        sistemas = [str(c) for c in dados['sistemas']]
+        acesso = dados['acesso']
+        if not isinstance(acesso, bool):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Pedido inválido.'}), 400
+
+    try:
+        mudancas = permissoes_sumov.salvar(usuarios, sistemas, acesso)
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'message': 'Erro ao salvar: {}'.format(str(e))}), 500
+
+    apps = permissoes_sumov.aplicativos()
+    for pessoa, chaves in mudancas:
+        quais = apps[chaves[0]]['nome'] if len(chaves) == 1 else '{} aplicativos'.format(len(chaves))
+        registrar_log(
+            acao='editar',
+            entidade='permissoes_sumov',
+            entidade_id=pessoa['id'],
+            descricao='SUMOV: acesso {} {}: {}'.format(
+                'liberado para' if acesso else 'retirado de', pessoa['nome'], quais)[:255],     # tamanho da coluna
+            dados_antigos=dict((c, not acesso) for c in chaves),
+            dados_novos=dict((c, acesso) for c in chaves)
+        )
+    return jsonify({'success': True, 'alteradas': len(mudancas)})
 
 
 @sumov_bp.route('/relacao-imovel-contrato')
@@ -3213,7 +3276,11 @@ def penalidade_ans_salvar_deliberacao():
 @login_required
 def faturamento_index():
     """Dashboard principal de Faturamento"""
-    return render_template('sumov/faturamento/index.html')
+    acessos = permissoes_sumov.acessos_do_usuario()
+    if not acessos & {'sumov_analise_ocorrencias', 'sumov_ans_glosas'}:
+        flash('Você não tem acesso ao Faturamento. Peça ao Superintendente da SUMOV.', 'warning')
+        return redirect(url_for('sumov.index'))
+    return render_template('sumov/faturamento/index.html', acessos=acessos)
 
 
 @sumov_bp.route('/faturamento/analise-ocorrencias')

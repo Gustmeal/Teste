@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block title %}Permissões - SUMOV{% endblock %}
+
+{% block content %}
+<style>
+    .ps { --ps-sup:#fff; --ps-tx:#1f2937; --ps-sv:#5b6275; --ps-ln:#dfe3ee; --ps-lv:#f4f6fc; --ps-on:#0f8a5f; --ps-off:#b9c0d0; color:var(--ps-tx); }
+    [data-theme="dark"] .ps { --ps-sup:#1d2130; --ps-tx:#e6eaf5; --ps-sv:#a5aec4; --ps-ln:#343b52; --ps-lv:#262b3d; --ps-on:#1fa777; --ps-off:#586079; }
+    .ps-bloco { background:var(--ps-sup); border:1px solid var(--ps-ln); border-radius:14px; padding:1.1rem 1.25rem; }
+    .ps-nota { color:var(--ps-sv) !important; font-size:.9rem; font-weight:400 !important; margin:0; }
+    .ps-topo { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.75rem 1.5rem; margin-bottom:1rem; }
+    .ps-topo > div:first-child { flex:1 1 380px; }
+    .ps-topo input { max-width:300px; }
+    .ps-tab { width:100%; border-collapse:collapse; font-size:.9rem; }
+    .ps-tab th, .ps-tab td { border-bottom:1px solid var(--ps-ln); padding:.6rem .4rem; text-align:center; vertical-align:middle; color:var(--ps-tx); }
+    .ps-tab thead th { background:var(--ps-lv); font-size:.78rem; font-weight:600; line-height:1.25; vertical-align:bottom; }
+    .ps-tab thead th i { display:block; font-size:1.05rem; margin-bottom:.35rem; color:var(--ps-sv); }
+    .ps-tab .ps-pessoa { text-align:left; padding-left:.8rem; min-width:200px; font-weight:400; }
+    .ps-pessoa b { display:block; }
+    .ps-pessoa small { color:var(--ps-sv); }
+    .ps-tab tbody tr:hover > * { background:var(--ps-lv); }
+    .ps-fora { display:inline-block; white-space:nowrap; background:#ffe0b2; color:#1b1f2b; border-radius:5px; padding:.05rem .4rem; font-size:.75rem; font-weight:600; }
+    .ps-total { color:var(--ps-sv); font-weight:600; }
+
+    /* Chave liga/desliga */
+    .ps-chave { position:relative; display:inline-block; width:42px; height:24px; margin:0; cursor:pointer; }
+    .ps-chave input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+    .ps-chave span { display:block; height:100%; border-radius:12px; background:var(--ps-off); transition:background-color .15s; pointer-events:none; }
+    .ps-chave span::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .15s; }
+    .ps-chave input:checked + span { background:var(--ps-on); }
+    .ps-chave input:checked + span::after { transform:translateX(18px); }
+    .ps-chave input:focus-visible + span { outline:3px solid #6c63ff; outline-offset:2px; }
+    .ps-chave input:disabled + span { opacity:.5; }
+    .ps-mini { border:1px solid var(--ps-ln); background:var(--ps-sup); color:var(--ps-tx); border-radius:6px; font-size:.78rem; padding:.25rem .55rem; white-space:nowrap; }
+    .ps-mini:hover { background:var(--ps-lv); border-color:var(--ps-sv); }
+    .ps-aviso { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#1f2a56; color:#fff; border-radius:8px; padding:.65rem 1.1rem;
+                max-width:90vw; z-index:1080; }
+    .ps-aviso.erro { background:#b3261e; }
+    .ps-aviso[hidden] { display:none; }
+
+    @media (max-width:1100px) {
+        .ps-tab, .ps-tab tbody, .ps-tab tr, .ps-tab th, .ps-tab td { display:block; }
+        .ps-tab thead { display:none; }
+        .ps-tab tr { border-bottom:1px solid var(--ps-ln); padding:.6rem 0; }
+        .ps-tab tr[hidden] { display:none; }
+        .ps-tab td { border:0; display:flex; justify-content:space-between; align-items:center; padding:.35rem .2rem; text-align:left; }
+        .ps-tab td[data-nome]::before { content:attr(data-nome); }
+        .ps-tab .ps-pessoa { border:0; padding-left:.2rem; }
+        .ps-tab tbody tr:hover > * { background:transparent; }
+    }
+</style>
+
+<div class="container-fluid fade-in ps">
+    <a href="{{ url_for('sumov.index') }}" class="btn-back"><i class="fas fa-arrow-left"></i> Voltar ao SUMOV</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="fw-bold header-with-back mb-0"><i class="fas fa-user-lock me-2"></i> Permissões da SUMOV</h1>
+        {% with chave_tabelas='sumov_permissoes', classe_tabelas='btn-tabelas-barra' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+    </div>
+
+    <div class="ps-bloco">
+        <div class="ps-topo">
+            <div><p class="ps-nota">Ligue ou desligue para liberar ou retirar o aplicativo da pessoa. A mudança é salva na hora. Quem é novo já entra com acesso a tudo.</p></div>
+            <input type="search" id="psBusca" class="form-control" placeholder="Buscar por nome ou setor" aria-label="Buscar por nome ou setor">
+        </div>
+
+        {% if pessoas %}
+        <table class="ps-tab" id="psTabela" data-url="{{ url_for('sumov.permissoes_salvar') }}">
+            <thead><tr>
+                <th class="ps-pessoa" scope="col">Pessoa</th>
+                {% for c, a in apps.items() %}<th scope="col"><i class="fas {{ a.icone }}" aria-hidden="true"></i>{{ a.nome }}</th>{% endfor %}
+                <th scope="col">Todos</th>
+            </tr></thead>
+            <tbody>
+                {% for p in pessoas %}
+                <tr data-id="{{ p.id }}" data-pessoa="{{ p.nome }}" data-busca="{{ (p.nome ~ ' ' ~ p.setor)|lower }}">
+                    <th class="ps-pessoa" scope="row">
+                        <b>{{ p.nome }}</b>
+                        <small title="{{ p.email }}">{{ p.setor }}{% if p.cargo %}, {{ p.cargo|lower }}{% endif %}</small>
+                        {% if not p.da_area %}<span class="ps-fora">Fora da SUMOV</span>{% endif %}
+                    </th>
+                    {% for c, a in apps.items() %}
+                    <td data-nome="{{ a.nome }}">
+                        <label class="ps-chave"><input type="checkbox" role="switch" data-app="{{ c }}" aria-label="{{ a.nome }} para {{ p.nome }}"
+                            {{ 'checked' if c in p.acessos }} {{ 'disabled' if p.gestor }} autocomplete="off"><span></span></label>
+                    </td>
+                    {% endfor %}
+                    <td>
+                        {% if p.gestor %}<span class="ps-total" title="Administradores, moderadores e o Superintendente da SUMOV">Acesso total</span>
+                        {% else %}<button type="button" class="ps-mini" data-todos></button>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p class="ps-nota text-center py-3" id="psNada" hidden>Ninguém encontrado com essa busca.</p>
+        {% else %}
+        <p class="ps-nota text-center py-3">Nenhum usuário ativo do portal está na SUMOV.</p>
+        {% endif %}
+    </div>
+    <div class="ps-aviso" id="psAviso" role="status" hidden></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var tabela = document.getElementById('psTabela');
+    if (!tabela) { return; }
+    var aviso = document.getElementById('psAviso'), relogio;
+
+    function avisar(texto, erro) {
+        aviso.textContent = texto;
+        aviso.classList.toggle('erro', !!erro);
+        aviso.hidden = false;
+        clearTimeout(relogio);
+        relogio = setTimeout(function () { aviso.hidden = true; }, erro ? 7000 : 2500);
+    }
+    function chaves(linha) { return Array.prototype.slice.call(linha.querySelectorAll('input[data-app]')); }
+    function atualizar(linha) {
+        var botao = linha.querySelector('[data-todos]');
+        if (botao) { botao.textContent = chaves(linha).every(function (c) { return c.checked; }) ? 'Retirar todos' : 'Liberar todos'; }
+    }
+
+    // Muda na tela, grava e desfaz se o servidor recusar
+    function salvar(linha, campos, acesso) {
+        var travar = chaves(linha).concat(linha.querySelector('[data-todos]'));
+        campos.forEach(function (c) { c.checked = acesso; });
+        travar.forEach(function (c) { c.disabled = true; });
+        fetch(tabela.dataset.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ usuarios: [Number(linha.dataset.id)], sistemas: campos.map(function (c) { return c.dataset.app; }), acesso: acesso })
+        }).then(function (r) {
+            return r.json().catch(function () { return { success: false, message: 'Sua sessão pode ter terminado. Atualize a página.' }; });
+        }).then(function (r) {
+            if (!r.success) { throw new Error(r.message); }
+            avisar((acesso ? 'Acesso liberado para ' : 'Acesso retirado de ') + linha.dataset.pessoa);
+        }).catch(function (e) {
+            campos.forEach(function (c) { c.checked = !acesso; });
+            avisar('Não foi salvo. ' + (e.message || ''), true);
+        }).then(function () {
+            travar.forEach(function (c) { c.disabled = false; });
+            atualizar(linha);
+        });
+    }
+
+    tabela.addEventListener('change', function (e) {
+        if (e.target.dataset.app) { salvar(e.target.closest('tr'), [e.target], e.target.checked); }
+    });
+    tabela.addEventListener('click', function (e) {
+        if (!e.target.hasAttribute('data-todos')) { return; }
+        var linha = e.target.closest('tr'), liberar = chaves(linha).some(function (c) { return !c.checked; });
+        if (!liberar && !confirm('Retirar todos os aplicativos da SUMOV de ' + linha.dataset.pessoa + '?')) { return; }
+        salvar(linha, chaves(linha).filter(function (c) { return c.checked !== liberar; }), liberar);
+    });
+
+    var linhas = Array.prototype.slice.call(tabela.querySelectorAll('tbody tr'));
+    linhas.forEach(atualizar);
+    document.getElementById('psBusca').addEventListener('input', function () {
+        var termo = this.value.trim().toLowerCase(), achou = 0;
+        linhas.forEach(function (l) { l.hidden = l.dataset.busca.indexOf(termo) < 0; achou += l.hidden ? 0 : 1; });
+        document.getElementById('psNada').hidden = achou > 0;
+    });
+})();
+</script>
+{% endblock %}

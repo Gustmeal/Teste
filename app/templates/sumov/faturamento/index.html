@@ -15,6 +15,7 @@
     <!-- Cards dos módulos -->
     <div class="row">
         <!-- Card: Análise de Ocorrências (existente) -->
+        {% if 'sumov_analise_ocorrencias' in acessos %}
         <div class="col-lg-5 col-md-6 mb-4">
             <div class="card module-card h-100 border-0 shadow">
                 <div class="card-body text-center p-5">
@@ -32,8 +33,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
         <!-- Card: ANS Glosas (NOVO) -->
+        {% if 'sumov_ans_glosas' in acessos %}
         <div class="col-lg-5 col-md-6 mb-4">
             <div class="card module-card h-100 border-0 shadow">
                 <div class="card-body text-center p-5">
@@ -51,6 +54,7 @@
                 </div>
             </div>
         </div>
+        {% endif %}
     </div>
 </div>
 
