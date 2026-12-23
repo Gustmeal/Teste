@@ -95,8 +95,8 @@ DOC = {
             'guarda': 'A pendência aberta contra a CAIXA com o valor do prejuízo apurado.',
             'origem': 'Botão Salvar da tela Cláusula de Prejuízo.',
             'quando': 'A cada cláusula salva. Sempre inclui uma linha nova.',
-            'uso': 'Leva o prejuízo para o controle de pendências.',
-            'obs': 'Carteira 4, ocorrência 1, status 3 e devedor CAIXA são fixos no código. O número do registro é o maior '
+            'uso': 'É a tabela de pendências lida por Cobrados vs Retidos e Cobrado vs Repassado.',
+            'obs': 'A tela Inclusão de Pendências usa outra tabela, a PEN_TB015. Carteira 4, ocorrência 1, status 3 e devedor CAIXA são fixos no código. O número do registro é o maior '
                    'existente mais 1.',
         },
 
