@@ -18,7 +18,7 @@ PERFIS_PERMITIDOS = ('admin', 'moderador')
 
 APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_contabeis',
                             'depositos_judiciais', 'boletim_financeiro', 'custo_oportunidade',
-                            'titulo_cvs', 'analise_financeira_pf')
+                            'titulo_cvs', 'analise_financeira_pf', 'fatura_caixa')
 
 
 def obter_documentacao(chave):

@@ -143,6 +143,23 @@
                 </div>
             </div>
         </div>
+
+        {% if pode_ver_tabelas %}
+        <div class="col-md-6 mb-4">
+            <div class="card action-card h-100">
+                <div class="card-body text-center">
+                    <div class="action-icon mb-3">
+                        <i class="fas fa-database fa-3x text-primary"></i>
+                    </div>
+                    <h4>Tabelas do Aplicativo</h4>
+                    <p class="text-muted">Ver quais tabelas são usadas e o caminho que o dado percorre</p>
+                    <a href="{{ url_for('tabelas_aplicativo.pagina', chave='fatura_caixa') }}" class="btn btn-outline-primary">
+                        <i class="fas fa-project-diagram me-2"></i>Ver Tabelas
+                    </a>
+                </div>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
