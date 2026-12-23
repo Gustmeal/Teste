@@ -23,6 +23,13 @@
     .vl-bloco h2 { font-size:1.05rem; font-weight:700; margin:0 0 .85rem; color:var(--vl-tx) !important; }
     .vl-nota { color:var(--vl-sv) !important; font-size:.86rem; font-weight:400 !important; margin:0; }
 
+    /* Critério da validade */
+    .vl-criterio { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr); gap:.9rem; align-items:center; }
+    .vl-criterio h2 { margin:0 0 .2rem; } .vl-criterio h2 i { color:var(--vl-az); }
+    .vl-regra { display:flex; align-items:center; gap:1rem; background:var(--vl-lv); border:1px solid var(--vl-ln); border-radius:10px; padding:.7rem 1rem; }
+    .vl-regra strong { font-size:1.6rem; line-height:1.2; color:var(--vl-az); white-space:nowrap; }
+    .vl-regra span { font-size:.9rem; color:var(--vl-sv); } .vl-regra b { display:block; font-size:1rem; color:var(--vl-tx); }
+
     /* Alerta principal */
     .vl-alerta { display:flex; gap:1.1rem; align-items:center; border-left:8px solid var(--f); }
     .vl-alerta > i { font-size:1.9rem; color:var(--f); width:2.2rem; text-align:center; flex:none; }
@@ -89,8 +96,9 @@
     .vl-vazio { text-align:center; padding:2.2rem 1rem; color:var(--vl-sv); }
     .vl-paginas { display:flex; justify-content:center; align-items:center; gap:.8rem; margin-top:1rem; }
 
-    @media (max-width:991px) { .vl-prazos { grid-template-columns:repeat(3,1fr); } .vl-filtros { grid-template-columns:repeat(2,1fr); } .vl-duas { grid-template-columns:minmax(0,1fr); gap:0; } }
-    @media (max-width:575px) { .vl-prazos { grid-template-columns:repeat(2,1fr); } .vl-filtros { grid-template-columns:1fr; }
+    @media (max-width:991px) { .vl-prazos { grid-template-columns:repeat(3,1fr); } .vl-filtros { grid-template-columns:repeat(2,1fr); } .vl-duas { grid-template-columns:minmax(0,1fr); gap:0; }
+        .vl-criterio { grid-template-columns:repeat(2,minmax(0,1fr)); } .vl-criterio-tit { grid-column:1 / -1; } }
+    @media (max-width:575px) { .vl-criterio { grid-template-columns:minmax(0,1fr); } .vl-prazos { grid-template-columns:repeat(2,1fr); } .vl-filtros { grid-template-columns:1fr; }
         .vl-meses { grid-template-columns:repeat(6,1fr); height:auto; } .vl-mes { min-height:140px; } .vl-alerta { align-items:flex-start; } }
 </style>
 
@@ -112,6 +120,16 @@
     <div class="vl-bloco vl-vazio">Não foi possível ler os laudos no banco. Tente novamente em alguns instantes.</div>
     {% else %}
 
+    {# ---------- Critério da validade ---------- #}
+    <section class="vl-bloco vl-criterio" aria-labelledby="vlCriterio">
+        <div class="vl-criterio-tit">
+            <h2 id="vlCriterio"><i class="fas fa-balance-scale me-2" aria-hidden="true"></i>Critério de validade</h2>
+            <p class="vl-nota">Contado a partir da data do laudo</p>
+        </div>
+        <div class="vl-regra"><strong>{{ regra.acima }} anos</strong><span>Valor de tabela <b>acima de {{ regra.limite }}</b></span></div>
+        <div class="vl-regra"><strong>{{ regra.ate }} anos</strong><span>Valor de tabela <b>até {{ regra.limite }}</b></span></div>
+    </section>
+
     {# ---------- Alerta principal ---------- #}
     {% set vencidos = resumo.prazos['vencido'] %}{% set mes = resumo.prazos['1m'] %}
     {% set nivel = 'VENCIDO' if vencidos else ('D5' if resumo.prazos['5d'] else ('M1' if mes else 'OK')) %}
@@ -124,8 +142,7 @@
                 {% elif mes %}{{ mes|mil }} {{ 'laudo vence' if mes == 1 else 'laudos vencem' }} em até 1 mês
                 {% else %}Nenhum laudo vencido nem a vencer em 1 mês{% endif %}
             </strong>
-            <p class="vl-nota">{{ resumo.total|mil }} {{ 'imóvel não vendido' if resumo.total == 1 else 'imóveis não vendidos' }}{% if args_cadastro %} com os filtros escolhidos{% endif %}.
-                O laudo vale {{ regra.acima }} anos quando o valor de tabela passa de {{ regra.limite }} e {{ regra.ate }} anos até esse valor.</p>
+            <p class="vl-nota">{{ resumo.total|mil }} {{ 'imóvel não vendido' if resumo.total == 1 else 'imóveis não vendidos' }}{% if args_cadastro %} com os filtros escolhidos{% endif %}.</p>
             {% if resumo.total %}
             <div class="vl-barra" aria-hidden="true">
                 {% for d in resumo.distribuicao %}<span style="--f:{{ faixas[d.faixa].cor }};flex:{{ d.pct }} 1 0" title="{{ faixas[d.faixa].rotulo }}: {{ d.qtde|mil }}"></span>{% endfor %}
