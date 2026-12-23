@@ -22,6 +22,7 @@ APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_conta
                             'depositos_judiciais', 'boletim_financeiro', 'custo_oportunidade',
                             'titulo_cvs', 'analise_financeira_pf', 'fatura_caixa',
                             'inclusao_pendencias', 'pendencia_retencao', 'cobrado_repassado',
+                            'indicadores',
                             # SUMOV: uma página por subaplicativo
                             'sumov_despesas', 'sumov_siscalculo', 'sumov_deliberacao',
                             'sumov_penalidade_ans', 'sumov_analise_ocorrencias', 'sumov_ans_glosas',
