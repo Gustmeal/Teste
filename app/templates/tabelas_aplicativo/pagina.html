@@ -70,6 +70,17 @@
   [data-theme="dark"] #tabelasApp .ta-ok { color: #4fd1a1; } [data-theme="dark"] #tabelasApp .ta-alerta { color: #ff9d66; }
   #tabelasApp .ta-link { background: none; border: 0; padding: 0; color: var(--ta-marca); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
+  /* Tema azul: mesma faixa em degradê da página do aplicativo (ex.: Boletim Financeiro) */
+  #tabelasApp[data-tema="azul"] { --ta-marca: #1e40af; --ta-marca-suave: #e4ecfd; --ta-cheia: #1d4ed8; }
+  [data-theme="dark"] #tabelasApp[data-tema="azul"] { --ta-marca: #93b4ff; --ta-marca-suave: #26345a; }
+  #taGaveta[data-tema="azul"] { --ta-marca: #1e40af; } [data-theme="dark"] #taGaveta[data-tema="azul"] { --ta-marca: #93b4ff; }
+  #tabelasApp[data-tema="azul"] .ta-capa { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); border-radius: 18px; box-shadow: 0 8px 24px rgba(30, 58, 138, .25); }
+  #tabelasApp[data-tema="azul"] .ta-capa, #tabelasApp[data-tema="azul"] .ta-capa h1, #tabelasApp[data-tema="azul"] .ta-capa b, #tabelasApp[data-tema="azul"] .ta-capa .ta-topo-r, #tabelasApp[data-tema="azul"] .ta-capa .ta-estado, #tabelasApp[data-tema="azul"] .ta-capa .ta-link, #tabelasApp[data-tema="azul"] .ta-capa .ta-ok, #tabelasApp[data-tema="azul"] .ta-capa .ta-alerta { color: #fff; }
+  #tabelasApp[data-tema="azul"] .ta-capa .ta-topo-i { background: rgba(255, 255, 255, .18); }
+  #tabelasApp[data-tema="azul"] .ta-capa .ta-estado { border-top-color: rgba(255, 255, 255, .28); }
+  #tabelasApp[data-tema="azul"] .ta-capa .ta-voltar { color: #fff; border-color: rgba(255, 255, 255, .7); }
+  #tabelasApp[data-tema="azul"] .ta-capa .ta-voltar:hover { background: rgba(255, 255, 255, .16); }
+
   /* Mapa */
   #tabelasApp .ta-sub { font-size: 1.15rem; }
   #tabelasApp .ta-dica { color: var(--ta-apagado); font-size: .88rem; margin: .15rem 0 1.1rem; }
@@ -106,7 +117,7 @@
   #tabelasApp .ta-etapa { position: relative; padding: 0 0 1.6rem 3rem; scroll-margin-top: 1rem; }
   #tabelasApp .ta-etapa::before { content: ''; position: absolute; left: 15px; top: 34px; bottom: -2px; width: 2px; background: var(--ta-linha); }
   #tabelasApp .ta-etapa:last-child { padding-bottom: 0; } #tabelasApp .ta-etapa:last-child::before { display: none; }
-  #tabelasApp .ta-num { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: #6c63ff; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .9rem; }
+  #tabelasApp .ta-num { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--ta-cheia, #6c63ff); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .9rem; }
   #tabelasApp .ta-etapa h3 { font-size: 1.02rem; padding-top: .25rem; }
   #tabelasApp .ta-etapa-t { color: var(--ta-apagado); margin: .15rem 0 .75rem; max-width: 80ch; }
   #tabelasApp .ta-io { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
@@ -186,9 +197,9 @@
   }
 </style>
 
-<div id="tabelasApp" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
+<div id="tabelasApp" data-tema="{{ doc.tema|default('roxo') }}" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
 
-  <div class="ta-painel">
+  <div class="ta-painel ta-capa">
     <div class="ta-topo">
       <span class="ta-topo-i"><i class="fas {{ doc.icone }}"></i></span>
       <div>
@@ -310,7 +321,7 @@
   </div>
 </div>
 
-<dialog id="taGaveta" aria-labelledby="taGavT">
+<dialog id="taGaveta" data-tema="{{ doc.tema|default('roxo') }}" aria-labelledby="taGavT">
   <div class="ta-gav-h" id="taGavH">
     <div><div class="ta-selo" id="taGavS"></div><div class="ta-gav-t" id="taGavT"></div><div class="ta-gav-c" id="taGavC"></div></div>
     <button type="button" class="ta-fechar js-ignore-loading" id="taFechar" aria-label="Fechar"><i class="fas fa-times"></i></button>

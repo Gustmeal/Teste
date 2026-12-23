@@ -33,7 +33,7 @@ CATEGORIAS = OrderedDict([
     ('ENTRADA', {'nome': 'Entrada de dados', 'icone': 'fa-sign-in-alt',
                  'descricao': 'Chegam prontas de outros sistemas ou cargas. O aplicativo só lê.'}),
     ('CADASTRO', {'nome': 'Cadastro', 'icone': 'fa-keyboard',
-                  'descricao': 'Dados digitados nas telas do aplicativo.'}),
+                  'descricao': 'Dados digitados ou importados pelas telas do aplicativo.'}),
     ('PARAMETRO', {'nome': 'Parâmetros', 'icone': 'fa-sliders-h',
                    'descricao': 'Regras, percentuais e listas que orientam o cálculo.'}),
     ('TRANSICAO', {'nome': 'Transição', 'icone': 'fa-exchange-alt',
@@ -56,6 +56,8 @@ OPERACOES = {
 }
 
 _RE_TABELA = re.compile(r'\[?\b(?:BDG|DEV)\]?\s*\.\s*\[?([A-Za-z]\w*)\]?', re.IGNORECASE)
+# Nome completo passado sozinho, ex.: _carregar_param('PAR_TB028_FUNDOS_INVESTIMENTOS', ...)
+_RE_NOME_SOZINHO = re.compile(r'^[A-Z]{3}(?:_[A-Z]+)*_(?:TB|VW)\d{3,4}_\w+$')
 _RE_TEMP_CRIADA = re.compile(r'(?:\bINTO|\bCREATE\s+TABLE)\s+(#{1,2}[A-Za-z]\w+)', re.IGNORECASE)
 _RE_COMENTARIO_SQL = re.compile(r'--[^\n]*')
 
@@ -103,9 +105,9 @@ def _funcoes_do_arquivo(arvore):
                     yield sub
 
 
-def _constantes_com_tabelas(arvore):
+def _constantes_com_tabelas(arvore, classes):
     """Constantes do módulo que citam tabelas, ex.: TB_ITENS = '[BDG].[COR_TB030_FCO_ITENS]'.
-    Dicionários e constantes montadas a partir de outras também entram."""
+    Dicionários, models e constantes montadas a partir de outras também entram."""
     constantes = {}
     for no in arvore.body:
         if not isinstance(no, ast.Assign):
@@ -116,6 +118,8 @@ def _constantes_com_tabelas(arvore):
                 nomes.extend(m.group(1) for m in _RE_TABELA.finditer(sub.value))
             elif isinstance(sub, ast.Name):
                 nomes.extend(constantes.get(sub.id, []))
+                if sub.id in classes:
+                    nomes.append(classes[sub.id])
         if nomes:
             for alvo in no.targets:
                 if isinstance(alvo, ast.Name):
@@ -144,6 +148,7 @@ def _varrer_codigo(doc):
         if uso not in reg['usos']:
             reg['usos'].append(uso)
 
+    arvores = []
     for relativo, caminho in caminhos:
         try:
             with open(caminho, 'r', encoding='utf-8') as arq:
@@ -151,8 +156,16 @@ def _varrer_codigo(doc):
         except Exception as erro:
             logger.warning('Tabelas do aplicativo: não foi possível ler %s: %s', relativo, erro)
             continue
+        arvores.append((relativo, arvore, _constantes_com_tabelas(arvore, classes)))
+
+    # Constantes públicas de um arquivo podem ser importadas por outro (ex.: FUNDOS)
+    publicas = {}
+    for _rel, _arv, locais in arvores:
+        publicas.update((n, t) for n, t in locais.items() if not n.startswith('_'))
+
+    for relativo, arvore, locais in arvores:
         docstrings = _ids_docstrings(arvore)
-        constantes = _constantes_com_tabelas(arvore)
+        constantes = dict(publicas, **locais)
         for funcao in _funcoes_do_arquivo(arvore):
             for no in ast.walk(funcao):
                 if isinstance(no, ast.Name) and no.id in classes:
@@ -164,11 +177,13 @@ def _varrer_codigo(doc):
                     sql = _RE_COMENTARIO_SQL.sub('', no.value)
                     for m in _RE_TABELA.finditer(sql):
                         _anotar(m.group(1), relativo, funcao.name)
+                    if _RE_NOME_SOZINHO.match(no.value):
+                        _anotar(no.value, relativo, funcao.name)
                     for m in _RE_TEMP_CRIADA.finditer(sql):
                         _anotar(m.group(1), relativo, funcao.name)
 
         # Citada só na configuração do arquivo, sem função que a use diretamente
-        for nomes in constantes.values():
+        for nomes in locais.values():
             for nome in nomes:
                 if nome.upper() not in achados:
                     _anotar(nome, relativo, None)
