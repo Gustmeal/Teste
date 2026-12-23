@@ -199,7 +199,7 @@
     </div>
     <div class="ta-estado">
       <span><b>{{ total_fixas - total_views }}</b> tabelas no banco</span>
-      {% if total_views %}<span><b>{{ total_views }}</b> views</span>{% endif %}
+      {% if total_views %}<span><b>{{ total_views }}</b> {{ 'view' if total_views == 1 else 'views' }}</span>{% endif %}
       {% if total_temporarias %}<span><b>{{ total_temporarias }}</b> temporárias</span>{% endif %}
       {% if conferencia.sem_explicacao %}
       <span class="ta-alerta"><i class="fas fa-exclamation-triangle me-1"></i> No código, mas ainda sem explicação aqui: {{ conferencia.sem_explicacao|join(', ') }}</span>

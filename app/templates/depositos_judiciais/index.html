@@ -2,9 +2,12 @@
 
 {% block content %}
 <div class="editais-container fade-in">
-    <a href="{{ url_for('main.geinc_index') }}" class="btn-back">
-        <i class="fas fa-arrow-left"></i> Voltar
-    </a>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <a href="{{ url_for('main.geinc_index') }}" class="btn-back">
+            <i class="fas fa-arrow-left"></i> Voltar
+        </a>
+        {% with chave_tabelas='depositos_judiciais' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
+    </div>
 
     <div class="page-title-bar">
         <h1>Depósitos Judiciais</h1>
