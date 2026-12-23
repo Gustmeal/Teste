@@ -237,7 +237,8 @@ h1, h2, h3, h4, h5, h6 {
 
 .table-responsive {
   border-radius: var(--border-radius);
-  overflow: hidden;
+  overflow-x: auto;   /* rolagem lateral quando a tabela não cabe */
+  overflow-y: hidden;
   box-shadow: var(--shadow-md);
   background-color: var(--card-bg);
 }
@@ -613,6 +614,13 @@ body::before {
   box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
   position: relative;
   z-index: 1;
+}
+
+/* Dentro da área com rolagem a linha cresce só na altura: se crescesse na
+   largura, a barra lateral piscaria ao passar o mouse. O :where mantém a mesma
+   prioridade da regra acima: telas com efeito próprio continuam valendo */
+:where(.table-responsive) .table-hover tbody tr:hover {
+  transform: scaleY(1.01);
 }
 
 /* Destacar linha selecionada */
