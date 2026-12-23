@@ -12,7 +12,12 @@
     <a href="{{ url_for('main.geinc_index') }}" class="btn-back">
         <i class="fas fa-arrow-left"></i> Voltar
     </a>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        {% if pode_ver_tabelas %}
+        <a href="{{ url_for('tabelas_aplicativo.pagina', chave='analise_financeira_pf') }}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-database me-1"></i> Ver tabelas do aplicativo
+        </a>
+        {% endif %}
         <a href="{{ url_for('analise_financeira_pf.resultados') }}" class="btn btn-outline-primary btn-sm">
             <i class="fas fa-chart-line me-1"></i> Resultados
         </a>

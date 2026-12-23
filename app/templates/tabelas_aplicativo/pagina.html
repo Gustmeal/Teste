@@ -74,7 +74,7 @@
   #tabelasApp[data-tema="azul"] { --ta-marca: #1e40af; --ta-marca-suave: #e4ecfd; --ta-cheia: #1d4ed8; }
   [data-theme="dark"] #tabelasApp[data-tema="azul"] { --ta-marca: #93b4ff; --ta-marca-suave: #26345a; }
   #taGaveta[data-tema="azul"] { --ta-marca: #1e40af; } [data-theme="dark"] #taGaveta[data-tema="azul"] { --ta-marca: #93b4ff; }
-  #tabelasApp[data-tema="azul"] .ta-capa { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); border-radius: 18px; box-shadow: 0 8px 24px rgba(30, 58, 138, .25); }
+  #tabelasApp[data-tema="azul"] .ta-capa { background: linear-gradient(135deg, var(--ta-g1, #1e3a8a) 0%, var(--ta-g2, #2563eb) 100%); border-radius: 18px; box-shadow: 0 8px 24px rgba(30, 58, 138, .25); }
   #tabelasApp[data-tema="azul"] .ta-capa, #tabelasApp[data-tema="azul"] .ta-capa h1, #tabelasApp[data-tema="azul"] .ta-capa b, #tabelasApp[data-tema="azul"] .ta-capa .ta-topo-r, #tabelasApp[data-tema="azul"] .ta-capa .ta-estado, #tabelasApp[data-tema="azul"] .ta-capa .ta-link, #tabelasApp[data-tema="azul"] .ta-capa .ta-ok, #tabelasApp[data-tema="azul"] .ta-capa .ta-alerta { color: #fff; }
   #tabelasApp[data-tema="azul"] .ta-capa .ta-topo-i { background: rgba(255, 255, 255, .18); }
   #tabelasApp[data-tema="azul"] .ta-capa .ta-estado { border-top-color: rgba(255, 255, 255, .28); }
@@ -197,7 +197,7 @@
   }
 </style>
 
-<div id="tabelasApp" data-tema="{{ doc.tema|default('roxo') }}" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
+<div id="tabelasApp"{% if doc.degrade %} style="--ta-g1: {{ doc.degrade[0] }}; --ta-g2: {{ doc.degrade[1] }}"{% endif %} data-tema="{{ doc.tema|default('roxo') }}" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
 
   <div class="ta-painel ta-capa">
     <div class="ta-topo">
