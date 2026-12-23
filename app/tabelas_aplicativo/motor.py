@@ -48,6 +48,9 @@ CATEGORIAS = OrderedDict([
                'descricao': 'Tabelas de outras partes do portal ou de uso pontual.'}),
 ])
 
+# Colunas do mapa "O caminho do dado" (coluna sem nenhuma tabela não aparece)
+COLUNAS_MAPA = (('ENTRADA',), ('CADASTRO', 'PARAMETRO'), ('TRANSICAO', 'TEMP', 'VIEW'), ('RESULTADO', 'APOIO'))
+
 OPERACOES = {
     'grava': 'Grava', 'atualiza': 'Atualiza', 'apaga': 'Apaga linhas', 'esvazia': 'Esvazia',
 }
@@ -178,6 +181,12 @@ def _varrer_codigo(doc):
 # Montagem da página
 # =====================================================================
 
+def _nome_curto(nome):
+    """COR_TB012_BALANCETE -> COR_TB012; COR_DEM_TB001_CODIGOS -> COR_DEM_TB001."""
+    m = re.match(r'\w*?(?:TB|VW)\d+', nome)
+    return m.group(0) if m else nome
+
+
 def _ancora(nome):
     return 't-' + re.sub(r'[^A-Za-z0-9_]', 'x', nome)
 
@@ -195,13 +204,14 @@ def montar_pagina(doc):
 
     for nome, t in tabelas.items():
         t['ancora'] = _ancora(nome)
+        t['curto'] = _nome_curto(nome)
         t['etapas'] = []
         t['usos'] = codigo.get(nome.upper(), {}).get('usos', [])
         t['busca'] = ' '.join([t['nome'], t['titulo'], t['guarda'], t['uso']]).lower()
 
     def _chip(nome, operacao=None):
         t = tabelas[nome]
-        return {'nome': nome, 'titulo': t['titulo'], 'categoria': t['categoria'], 'ancora': t['ancora'],
+        return {'nome': nome, 'titulo': t['titulo'], 'categoria': t['categoria'], 'ancora': t['ancora'], 'curto': t['curto'],
                 'operacao': operacao, 'rotulo_operacao': OPERACOES.get(operacao, '')}
 
     processos = []
@@ -226,9 +236,13 @@ def montar_pagina(doc):
         if itens:
             categorias.append(dict(cat, chave=chave, tabelas=itens, total=len(itens)))
 
+    por_chave = dict((c['chave'], c) for c in categorias)
+    colunas_mapa = [[por_chave[c] for c in coluna if c in por_chave] for coluna in COLUNAS_MAPA]
+
     documentadas = set(n.upper() for n in tabelas)
     return {
         'categorias': categorias,
+        'colunas_mapa': [coluna for coluna in colunas_mapa if coluna],
         'processos': processos,
         'total_fixas': len(doc['tabelas']),
         'total_views': sum(1 for t in doc['tabelas'] if t['categoria'] == 'VIEW'),

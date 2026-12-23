@@ -3,7 +3,9 @@
 {% block content %}
 <div class="central-panel mt-5 fade-in">
     <h1>Sistema de Códigos Contábeis</h1>
-    <p class="text-secondary">Gerenciamento de códigos contábeis do PDG</p>
+    <p class="text-secondary{% if pode_ver_tabelas %} mb-3{% endif %}">Gerenciamento de códigos contábeis do PDG</p>
+
+    {% with chave_tabelas='codigos_contabeis' %}{% include 'tabelas_aplicativo/_botao.html' %}{% endwith %}
 
     <!-- Ações principais - Layout centralizado com 2 cards -->
     <div class="row g-4 mt-4 justify-content-center">

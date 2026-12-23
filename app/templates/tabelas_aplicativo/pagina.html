@@ -4,15 +4,11 @@
    explicações e fluxo -> app/tabelas_aplicativo/docs/<chave>.py
    colunas, linhas e datas -> SQL Server, pela rota tabelas_aplicativo.estrutura #}
 
-{% macro codigo_curto(nome) -%}
-{% if nome.startswith('#') %}{{ nome }}{% else %}{{ nome.split('_')[:2]|join('_') }}{% endif %}
-{%- endmacro %}
-
 {% macro chip(c, com_operacao=false) %}
 <button type="button" class="ta-chip js-ignore-loading" data-cat="{{ c.categoria }}" data-abrir="{{ c.nome }}" title="{{ c.nome }}">
   {% if com_operacao and c.operacao %}<span class="ta-op" data-op="{{ c.operacao }}">{{ c.rotulo_operacao }}</span>{% endif %}
   <span class="ta-chip-t">{{ c.titulo }}</span>
-  <span class="ta-chip-c">{{ codigo_curto(c.nome) }}</span>
+  <span class="ta-chip-c">{{ c.curto }}</span>
 </button>
 {% endmacro %}
 
@@ -77,7 +73,7 @@
   /* Mapa */
   #tabelasApp .ta-sub { font-size: 1.15rem; }
   #tabelasApp .ta-dica { color: var(--ta-apagado); font-size: .88rem; margin: .15rem 0 1.1rem; }
-  #tabelasApp .ta-mapa { display: grid; grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr); align-items: start; }
+  #tabelasApp .ta-mapa { display: grid; grid-template-columns: repeat(var(--ta-setas), minmax(0, 1fr) 26px) minmax(0, 1fr); align-items: start; }
   #tabelasApp .ta-coluna { display: grid; gap: .9rem; min-width: 0; }
   #tabelasApp .ta-seta { align-self: start; padding-top: .95rem; text-align: center; color: var(--ta-apagado); }
   #tabelasApp .ta-raia { background: var(--ta-suave); border-radius: 10px; border-top: 4px solid var(--c); padding: .8rem; min-width: 0; }
@@ -190,8 +186,6 @@
   }
 </style>
 
-{% set por_cat = {} %}{% for c in categorias %}{% set _ = por_cat.update({c.chave: c}) %}{% endfor %}
-
 <div id="tabelasApp" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
 
   <div class="ta-painel">
@@ -220,9 +214,9 @@
   <div class="ta-painel">
     <h2 class="ta-sub">O caminho do dado</h2>
     <div class="ta-dica">Clique em uma tabela para ver o que ela guarda, quem grava e as colunas.{% if doc.nota_sem_temporarias %} {{ doc.nota_sem_temporarias }}{% endif %}</div>
-    <div class="ta-mapa">
-      {% for grupo in [['ENTRADA'], ['CADASTRO', 'PARAMETRO'], ['TRANSICAO', 'TEMP', 'VIEW'], ['RESULTADO', 'APOIO']] %}
-      <div class="ta-coluna">{% for c in grupo if c in por_cat %}{{ raia(por_cat[c]) }}{% endfor %}</div>
+    <div class="ta-mapa" style="--ta-setas: {{ colunas_mapa|length - 1 }}">
+      {% for coluna in colunas_mapa %}
+      <div class="ta-coluna">{% for c in coluna %}{{ raia(c) }}{% endfor %}</div>
       {% if not loop.last %}<div class="ta-seta" aria-hidden="true"><i class="fas fa-arrow-right"></i></div>{% endif %}
       {% endfor %}
     </div>

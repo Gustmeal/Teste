@@ -16,7 +16,7 @@ import importlib
 # Quem enxerga o botão e a página (mesma regra do Catálogo e da Modelagem de Dados)
 PERFIS_PERMITIDOS = ('admin', 'moderador')
 
-APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis')
+APLICATIVOS_DOCUMENTADOS = ('credenciamento', 'contas_contabeis', 'codigos_contabeis')
 
 
 def obter_documentacao(chave):
