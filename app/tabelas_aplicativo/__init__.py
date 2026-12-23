@@ -1,0 +1,27 @@
+# -*- coding: utf-8 -*-
+"""
+Tabelas por aplicativo: cada aplicativo do portal tem um botão que abre a
+página com as tabelas dele e o caminho que o dado percorre.
+
+Para incluir outro aplicativo (ou subaplicativo da SUMOV):
+  1) criar app/tabelas_aplicativo/docs/<chave>.py com um dicionário DOC;
+  2) acrescentar a chave em APLICATIVOS_DOCUMENTADOS;
+  3) colocar o botão na página do aplicativo, dentro de {% if pode_ver_tabelas %}.
+
+Compatível com Python 3.9 e 3.12.
+"""
+
+import importlib
+
+# Quem enxerga o botão e a página (mesma regra do Catálogo e da Modelagem de Dados)
+PERFIS_PERMITIDOS = ('admin', 'moderador')
+
+APLICATIVOS_DOCUMENTADOS = ('credenciamento',)
+
+
+def obter_documentacao(chave):
+    """Devolve o DOC do aplicativo ou None se ele ainda não foi documentado."""
+    if chave not in APLICATIVOS_DOCUMENTADOS:
+        return None
+    modulo = importlib.import_module('app.tabelas_aplicativo.docs.' + chave)
+    return modulo.DOC

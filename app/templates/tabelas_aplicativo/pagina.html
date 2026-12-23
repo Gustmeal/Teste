@@ -1,0 +1,479 @@
+{% extends "base.html" %}
+
+{# Página de tabelas de um aplicativo. Tudo vem do back-end:
+   explicações e fluxo -> app/tabelas_aplicativo/docs/<chave>.py
+   colunas, linhas e datas -> SQL Server, pela rota tabelas_aplicativo.estrutura #}
+
+{% macro codigo_curto(nome) -%}
+{% if nome.startswith('#') %}{{ nome }}{% else %}{{ nome.split('_')[:2]|join('_') }}{% endif %}
+{%- endmacro %}
+
+{% macro chip(c, com_operacao=false) %}
+<button type="button" class="ta-chip js-ignore-loading" data-cat="{{ c.categoria }}" data-abrir="{{ c.nome }}" title="{{ c.nome }}">
+  {% if com_operacao and c.operacao %}<span class="ta-op" data-op="{{ c.operacao }}">{{ c.rotulo_operacao }}</span>{% endif %}
+  <span class="ta-chip-t">{{ c.titulo }}</span>
+  <span class="ta-chip-c">{{ codigo_curto(c.nome) }}</span>
+</button>
+{% endmacro %}
+
+{% macro raia(cat) %}
+<section class="ta-raia" data-cat="{{ cat.chave }}">
+  <header>
+    <span class="ta-raia-i"><i class="fas {{ cat.icone }}"></i></span>
+    <span class="ta-raia-n">{{ cat.nome }}</span>
+    <span class="ta-raia-q">{{ cat.total }}</span>
+  </header>
+  <div class="ta-raia-d">{{ cat.descricao }}</div>
+  <div class="ta-chips">{% for t in cat.tabelas %}{{ chip(t) }}{% endfor %}</div>
+</section>
+{% endmacro %}
+
+{% block content %}
+<style>
+  #tabelasApp {
+    --ta-painel: rgba(255, 255, 255, .94); --ta-caixa: #fff; --ta-suave: #f6f6fc;
+    --ta-tinta: #2b2d42; --ta-apagado: #5d6379; --ta-linha: #e2e3ee;
+    --ta-marca: #5b52e5; --ta-marca-suave: #ecebff;
+    color: var(--ta-tinta); font-size: .95rem; line-height: 1.5; margin-bottom: 2rem;
+  }
+  [data-theme="dark"] #tabelasApp {
+    --ta-painel: rgba(32, 32, 44, .96); --ta-caixa: #2a2a39; --ta-suave: #242432;
+    --ta-tinta: #e8eaf4; --ta-apagado: #a9afc4; --ta-linha: #3d3d52;
+    --ta-marca: #a39dff; --ta-marca-suave: #35335a;
+  }
+  #tabelasApp [data-cat], #taGaveta [data-cat] { --c: #64748b; }
+  #tabelasApp [data-cat="ENTRADA"],   #taGaveta [data-cat="ENTRADA"]   { --c: #0f8a5f; }
+  #tabelasApp [data-cat="CADASTRO"],  #taGaveta [data-cat="CADASTRO"]  { --c: #1f6fd1; }
+  #tabelasApp [data-cat="PARAMETRO"], #taGaveta [data-cat="PARAMETRO"] { --c: #9a6a00; }
+  #tabelasApp [data-cat="TRANSICAO"], #taGaveta [data-cat="TRANSICAO"] { --c: #c2500f; }
+  #tabelasApp [data-cat="TEMP"],      #taGaveta [data-cat="TEMP"]      { --c: #b8296f; }
+  #tabelasApp [data-cat="RESULTADO"], #taGaveta [data-cat="RESULTADO"] { --c: #5b52e5; }
+  [data-theme="dark"] #tabelasApp [data-cat], [data-theme="dark"] #taGaveta [data-cat] { --c: #a3afc2; }
+  [data-theme="dark"] #tabelasApp [data-cat="ENTRADA"],   [data-theme="dark"] #taGaveta [data-cat="ENTRADA"]   { --c: #4fd1a1; }
+  [data-theme="dark"] #tabelasApp [data-cat="CADASTRO"],  [data-theme="dark"] #taGaveta [data-cat="CADASTRO"]  { --c: #7db5ff; }
+  [data-theme="dark"] #tabelasApp [data-cat="PARAMETRO"], [data-theme="dark"] #taGaveta [data-cat="PARAMETRO"] { --c: #f0c05a; }
+  [data-theme="dark"] #tabelasApp [data-cat="TRANSICAO"], [data-theme="dark"] #taGaveta [data-cat="TRANSICAO"] { --c: #ff9d66; }
+  [data-theme="dark"] #tabelasApp [data-cat="TEMP"],      [data-theme="dark"] #taGaveta [data-cat="TEMP"]      { --c: #ff8fc0; }
+  [data-theme="dark"] #tabelasApp [data-cat="RESULTADO"], [data-theme="dark"] #taGaveta [data-cat="RESULTADO"] { --c: #a39dff; }
+
+  #tabelasApp h1, #tabelasApp h2, #tabelasApp h3 { color: var(--ta-tinta); text-shadow: none; margin: 0; font-weight: 700; }
+  #tabelasApp .ta-painel { background: var(--ta-painel); border-radius: 12px; padding: 1.6rem; box-shadow: 0 5px 15px rgba(0, 0, 0, .1); margin-bottom: 1.25rem; }
+
+  /* Cabeçalho */
+  #tabelasApp .ta-topo { display: flex; gap: 1.1rem; align-items: flex-start; }
+  #tabelasApp .ta-topo-i { flex: none; width: 56px; height: 56px; border-radius: 14px; background: #6c63ff; color: #fff; display: grid; place-items: center; font-size: 1.45rem; }
+  #tabelasApp .ta-topo h1 { font-size: 1.75rem; color: var(--ta-marca); }
+  #tabelasApp .ta-topo-r { color: var(--ta-apagado); max-width: 75ch; margin-top: .35rem; }
+  #tabelasApp .ta-voltar { margin-left: auto; flex: none; white-space: nowrap; text-decoration: none; color: var(--ta-marca); border: 1px solid var(--ta-marca); border-radius: 50px; padding: .45rem 1.1rem; font-weight: 600; font-size: .88rem; }
+  #tabelasApp .ta-voltar:hover { background: var(--ta-marca-suave); }
+  #tabelasApp .ta-estado { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--ta-linha); font-size: .87rem; color: var(--ta-apagado); align-items: center; }
+  #tabelasApp .ta-estado b { color: var(--ta-tinta); }
+  #tabelasApp .ta-ok { color: #0f8a5f; } #tabelasApp .ta-alerta { color: #c2500f; }
+  [data-theme="dark"] #tabelasApp .ta-ok { color: #4fd1a1; } [data-theme="dark"] #tabelasApp .ta-alerta { color: #ff9d66; }
+  #tabelasApp .ta-link { background: none; border: 0; padding: 0; color: var(--ta-marca); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+  /* Mapa */
+  #tabelasApp .ta-sub { font-size: 1.15rem; }
+  #tabelasApp .ta-dica { color: var(--ta-apagado); font-size: .88rem; margin: .15rem 0 1.1rem; }
+  #tabelasApp .ta-mapa { display: grid; grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr); align-items: start; }
+  #tabelasApp .ta-coluna { display: grid; gap: .9rem; min-width: 0; }
+  #tabelasApp .ta-seta { align-self: start; padding-top: .95rem; text-align: center; color: var(--ta-apagado); }
+  #tabelasApp .ta-raia { background: var(--ta-suave); border-radius: 10px; border-top: 4px solid var(--c); padding: .8rem; min-width: 0; }
+  #tabelasApp .ta-raia header { display: flex; align-items: center; gap: .5rem; }
+  #tabelasApp .ta-raia-i { color: var(--c); } #tabelasApp .ta-raia-n { font-weight: 700; }
+  #tabelasApp .ta-raia-q { margin-left: auto; color: var(--c); font-weight: 700; font-variant-numeric: tabular-nums; }
+  #tabelasApp .ta-raia-d { font-size: .8rem; line-height: 1.4; color: var(--ta-apagado); margin: .25rem 0 .7rem; }
+  #tabelasApp .ta-chips { display: flex; flex-direction: column; gap: .35rem; }
+  #tabelasApp .ta-chip { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; width: 100%; text-align: left; background: var(--ta-caixa); color: var(--ta-tinta); border: 1px solid var(--ta-linha); border-radius: 7px; padding: .4rem .6rem; font-size: .84rem; line-height: 1.3; cursor: pointer; transition: border-color .15s, background .15s; }
+  #tabelasApp .ta-chip:hover { border-color: var(--c); background: var(--ta-suave); }
+  #tabelasApp .ta-chip-t { flex: 1 1 auto; font-weight: 600; }
+  #tabelasApp .ta-chip-c { color: var(--c); font-family: Consolas, 'Courier New', monospace; font-size: .75rem; overflow-wrap: anywhere; }
+  #tabelasApp button:focus-visible, #tabelasApp summary:focus-visible, #tabelasApp input:focus-visible, #taGaveta button:focus-visible { outline: 3px solid var(--ta-marca, #6c63ff); outline-offset: 2px; }
+
+  /* Abas */
+  #tabelasApp .ta-abas { display: flex; gap: .4rem; border-bottom: 1px solid var(--ta-linha); margin-bottom: 1.3rem; }
+  #tabelasApp .ta-aba { background: none; border: 0; border-bottom: 3px solid transparent; padding: .55rem .9rem; color: var(--ta-apagado); font-weight: 600; cursor: pointer; }
+  #tabelasApp .ta-aba[aria-selected="true"] { color: var(--ta-marca); border-bottom-color: var(--ta-marca); }
+
+  /* Fluxo */
+  #tabelasApp .ta-fluxo { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1.6rem; align-items: start; }
+  #tabelasApp .ta-procs { display: grid; gap: .3rem; position: sticky; top: 1rem; }
+  #tabelasApp .ta-proc { display: flex; gap: .65rem; align-items: center; text-align: left; border: 0; background: none; color: var(--ta-tinta); border-radius: 8px; padding: .6rem .75rem; font-weight: 600; font-size: .9rem; cursor: pointer; }
+  #tabelasApp .ta-proc i { width: 1.2rem; text-align: center; color: var(--ta-apagado); }
+  #tabelasApp .ta-proc:hover { background: var(--ta-suave); }
+  #tabelasApp .ta-proc[aria-pressed="true"] { background: var(--ta-marca-suave); color: var(--ta-marca); }
+  #tabelasApp .ta-proc[aria-pressed="true"] i { color: var(--ta-marca); }
+  #tabelasApp .ta-quando { color: var(--ta-apagado); margin: .2rem 0 1.3rem; }
+  #tabelasApp .ta-etapas { list-style: none; margin: 0; padding: 0; }
+  #tabelasApp .ta-etapa { position: relative; padding: 0 0 1.6rem 3rem; scroll-margin-top: 1rem; }
+  #tabelasApp .ta-etapa::before { content: ''; position: absolute; left: 15px; top: 34px; bottom: -2px; width: 2px; background: var(--ta-linha); }
+  #tabelasApp .ta-etapa:last-child { padding-bottom: 0; } #tabelasApp .ta-etapa:last-child::before { display: none; }
+  #tabelasApp .ta-num { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: #6c63ff; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .9rem; }
+  #tabelasApp .ta-etapa h3 { font-size: 1.02rem; padding-top: .25rem; }
+  #tabelasApp .ta-etapa-t { color: var(--ta-apagado); margin: .15rem 0 .75rem; max-width: 80ch; }
+  #tabelasApp .ta-io { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+  #tabelasApp .ta-io-n { font-size: .82rem; font-weight: 700; color: var(--ta-apagado); margin-bottom: .35rem; }
+  #tabelasApp .ta-nada { font-size: .84rem; color: var(--ta-apagado); border: 1px dashed var(--ta-linha); border-radius: 7px; padding: .4rem .6rem; }
+  #tabelasApp .ta-op { font-size: .7rem; font-weight: 700; border-radius: 4px; padding: .05rem .4rem; color: #fff; background: #0f7a55; }
+  #tabelasApp .ta-op[data-op="atualiza"] { background: #1f6fd1; }
+  #tabelasApp .ta-op[data-op="apaga"], #tabelasApp .ta-op[data-op="esvazia"] { background: #b3261e; }
+  #tabelasApp .ta-etapa.ta-destaque .ta-num { box-shadow: 0 0 0 5px var(--ta-marca-suave); }
+
+  /* Lista de tabelas */
+  #tabelasApp .ta-filtros { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-bottom: 1rem; }
+  #tabelasApp .ta-busca { flex: 1 1 260px; min-width: 0; border: 1px solid var(--ta-linha); background: var(--ta-caixa); color: var(--ta-tinta); border-radius: 8px; padding: .5rem .8rem; }
+  #tabelasApp .ta-busca::placeholder { color: var(--ta-apagado); }
+  #tabelasApp .ta-filtro { border: 1px solid var(--ta-linha); background: var(--ta-caixa); color: var(--ta-tinta); border-radius: 50px; padding: .35rem .85rem; font-size: .84rem; font-weight: 600; cursor: pointer; }
+  #tabelasApp .ta-filtro[aria-pressed="true"] { border-color: var(--c, var(--ta-marca)); color: var(--c, var(--ta-marca)); box-shadow: inset 0 0 0 1px var(--c, var(--ta-marca)); }
+  #tabelasApp .ta-tab { border: 1px solid var(--ta-linha); border-radius: 9px; margin-bottom: .5rem; background: var(--ta-caixa); }
+  #tabelasApp .ta-tab > summary { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; gap: .8rem; align-items: center; padding: .7rem .9rem; cursor: pointer; list-style: none; }
+  #tabelasApp .ta-tab > summary::-webkit-details-marker { display: none; }
+  #tabelasApp .ta-tab > summary > i { color: var(--c); }
+  #tabelasApp .ta-tab > summary:hover .ta-tab-t { color: var(--ta-marca); }
+  #tabelasApp .ta-tab-t { font-weight: 700; }
+  #tabelasApp .ta-tab-c { font-family: Consolas, 'Courier New', monospace; font-size: .82rem; color: var(--ta-apagado); overflow-wrap: anywhere; }
+  #tabelasApp .ta-tab-l { font-size: .82rem; color: var(--ta-apagado); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #tabelasApp .ta-tab .ta-corpo { padding: .2rem .9rem 1rem; border-top: 1px solid var(--ta-linha); }
+  #tabelasApp .ta-vazio { color: var(--ta-apagado); padding: 1.2rem 0; }
+  .ta-selo { font-size: .76rem; font-weight: 700; color: var(--c); white-space: nowrap; }
+
+  /* Conteúdo de uma tabela (na lista e na gaveta) */
+  .ta-ficha { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .45rem 1rem; margin: .9rem 0; max-width: 95ch; }
+  .ta-ficha dt { font-weight: 700; font-size: .87rem; } .ta-ficha dd { margin: 0; font-size: .92rem; }
+  .ta-obs { background: var(--ta-suave); border-radius: 8px; padding: .6rem .8rem; font-size: .88rem; margin-bottom: .9rem; }
+  .ta-bloco-n { font-weight: 700; font-size: .87rem; margin: 1rem 0 .4rem; }
+  .ta-onde { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .ta-onde button { border: 1px solid var(--ta-linha); background: var(--ta-suave); color: var(--ta-tinta); border-radius: 6px; padding: .25rem .6rem; font-size: .82rem; cursor: pointer; text-align: left; }
+  .ta-onde button:hover { border-color: var(--ta-marca); }
+  .ta-codigo { font-size: .82rem; color: var(--ta-apagado); }
+  .ta-codigo summary { cursor: pointer; font-weight: 700; color: var(--ta-tinta); font-size: .87rem; margin-top: 1rem; }
+  .ta-codigo ul { margin: .4rem 0 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+  .ta-rolagem { overflow: auto; max-height: 340px; border: 1px solid var(--ta-linha); border-radius: 8px; }
+  .ta-cols { width: 100%; border-collapse: collapse; font-size: .83rem; }
+  .ta-cols th { position: sticky; top: 0; background: var(--ta-suave); text-align: left; padding: .45rem .7rem; font-weight: 700; }
+  .ta-cols td { padding: .38rem .7rem; border-top: 1px solid var(--ta-linha); }
+  .ta-cols td:first-child { font-family: Consolas, 'Courier New', monospace; }
+  .ta-cols .fa-key { color: #9a6a00; margin-right: .3rem; } [data-theme="dark"] .ta-cols .fa-key { color: #f0c05a; }
+  .ta-datas { font-size: .82rem; color: var(--ta-apagado); margin-top: .4rem; }
+
+  /* Gaveta */
+  #taGaveta {
+    --ta-caixa: #fff; --ta-suave: #f6f6fc; --ta-tinta: #2b2d42; --ta-apagado: #5d6379; --ta-linha: #e2e3ee; --ta-marca: #5b52e5;
+    position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: none; width: min(620px, 100vw); max-width: none;
+    border: 0; padding: 0; background: var(--ta-caixa); color: var(--ta-tinta); box-shadow: -8px 0 30px rgba(0, 0, 0, .25);
+  }
+  [data-theme="dark"] #taGaveta { --ta-caixa: #2a2a39; --ta-suave: #35354a; --ta-tinta: #e8eaf4; --ta-apagado: #a9afc4; --ta-linha: #46465e; --ta-marca: #a39dff; }
+  #taGaveta::backdrop { background: rgba(20, 20, 35, .45); }
+  #taGaveta .ta-gav-h { position: sticky; top: 0; z-index: 2; background: var(--ta-caixa); border-bottom: 1px solid var(--ta-linha); border-top: 5px solid var(--c); padding: 1rem 1.3rem; display: flex; gap: 1rem; }
+  #taGaveta .ta-gav-t { font-size: 1.2rem; font-weight: 700; line-height: 1.25; }
+  #taGaveta .ta-gav-c { font-family: Consolas, 'Courier New', monospace; font-size: .84rem; color: var(--ta-apagado); overflow-wrap: anywhere; }
+  #taGaveta .ta-fechar { margin-left: auto; flex: none; width: 40px; height: 40px; border: 0; border-radius: 8px; background: var(--ta-suave); color: var(--ta-tinta); cursor: pointer; }
+  #taGaveta .ta-gav-b { padding: .4rem 1.3rem 2rem; }
+
+  @media (max-width: 991px) {
+    #tabelasApp .ta-mapa { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+    #tabelasApp .ta-seta { padding: 0; } #tabelasApp .ta-seta i { transform: rotate(90deg); }
+    #tabelasApp .ta-fluxo { grid-template-columns: minmax(0, 1fr); }
+    #tabelasApp .ta-procs { position: static; }
+    #tabelasApp .ta-io { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    #tabelasApp .ta-painel { padding: 1.1rem; }
+    #tabelasApp .ta-topo { flex-wrap: wrap; } #tabelasApp .ta-voltar { margin-left: 0; }
+    #tabelasApp .ta-tab > summary { grid-template-columns: 1.4rem minmax(0, 1fr); }
+    #tabelasApp .ta-tab > summary .ta-selo, #tabelasApp .ta-tab-l { grid-column: 2; text-align: left; }
+    .ta-ficha { grid-template-columns: minmax(0, 1fr); gap: .1rem; } .ta-ficha dd { margin-bottom: .6rem; }
+  }
+</style>
+
+{% set por_cat = {} %}{% for c in categorias %}{% set _ = por_cat.update({c.chave: c}) %}{% endfor %}
+
+<div id="tabelasApp" data-url="{{ url_for('tabelas_aplicativo.estrutura', chave=doc.chave) }}">
+
+  <div class="ta-painel">
+    <div class="ta-topo">
+      <span class="ta-topo-i"><i class="fas {{ doc.icone }}"></i></span>
+      <div>
+        <h1>Tabelas: {{ doc.nome }}</h1>
+        <div class="ta-topo-r">{{ doc.resumo }}</div>
+      </div>
+      <a class="ta-voltar" href="{{ url_for(doc.endpoint_voltar) }}"><i class="fas fa-arrow-left me-1"></i> Voltar ao aplicativo</a>
+    </div>
+    <div class="ta-estado">
+      <span><b>{{ total_fixas }}</b> tabelas no banco</span>
+      <span><b>{{ total_temporarias }}</b> temporárias</span>
+      {% if conferencia.sem_explicacao %}
+      <span class="ta-alerta"><i class="fas fa-exclamation-triangle me-1"></i> No código, mas ainda sem explicação aqui: {{ conferencia.sem_explicacao|join(', ') }}</span>
+      {% else %}
+      <span class="ta-ok" title="Conferido automaticamente em {{ conferencia.arquivos }} arquivos do aplicativo"><i class="fas fa-check-circle me-1"></i> Todas as tabelas citadas no código estão explicadas</span>
+      {% endif %}
+      <span id="taBanco" role="status">Lendo a estrutura no SQL Server...</span>
+      <button type="button" class="ta-link js-ignore-loading" id="taAtualizar" hidden>Ler de novo</button>
+    </div>
+  </div>
+
+  <div class="ta-painel">
+    <h2 class="ta-sub">O caminho do dado</h2>
+    <div class="ta-dica">Clique em uma tabela para ver o que ela guarda, quem grava e as colunas.</div>
+    <div class="ta-mapa">
+      {% for grupo in [['ENTRADA'], ['CADASTRO', 'PARAMETRO'], ['TRANSICAO', 'TEMP'], ['RESULTADO', 'APOIO']] %}
+      <div class="ta-coluna">{% for c in grupo if c in por_cat %}{{ raia(por_cat[c]) }}{% endfor %}</div>
+      {% if not loop.last %}<div class="ta-seta" aria-hidden="true"><i class="fas fa-arrow-right"></i></div>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="ta-painel" id="taDetalhe">
+    <div class="ta-abas" role="tablist">
+      <button type="button" class="ta-aba js-ignore-loading" role="tab" id="taAbaFluxo" aria-controls="taFluxo" aria-selected="true">Fluxo passo a passo</button>
+      <button type="button" class="ta-aba js-ignore-loading" role="tab" id="taAbaTabelas" aria-controls="taTabelas" aria-selected="false">Todas as tabelas</button>
+    </div>
+
+    <div id="taFluxo" role="tabpanel" aria-labelledby="taAbaFluxo">
+      <div class="ta-fluxo">
+        <div class="ta-procs">
+          {% for p in processos %}
+          <button type="button" class="ta-proc js-ignore-loading" data-proc="{{ p.id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"><i class="fas {{ p.icone }}"></i> <span>{{ p.nome }}</span></button>
+          {% endfor %}
+        </div>
+        <div>
+          {% for p in processos %}
+          <div class="ta-processo" data-processo="{{ p.id }}" {% if not loop.first %}hidden{% endif %}>
+            <h2 class="ta-sub">{{ p.nome }}</h2>
+            <div class="ta-quando">{{ p.quando }}</div>
+            <ol class="ta-etapas">
+              {% for e in p.etapas %}
+              <li class="ta-etapa" id="etapa-{{ p.id }}-{{ e.numero }}">
+                <span class="ta-num">{{ e.numero }}</span>
+                <h3>{{ e.titulo }}</h3>
+                <div class="ta-etapa-t">{{ e.texto }}</div>
+                <div class="ta-io">
+                  <div><div class="ta-io-n">Lê</div>
+                    {% if e.le %}<div class="ta-chips">{% for c in e.le %}{{ chip(c) }}{% endfor %}</div>{% else %}<div class="ta-nada">O que foi calculado ou digitado na tela</div>{% endif %}</div>
+                  <div><div class="ta-io-n">Cria e descarta</div>
+                    {% if e.temp %}<div class="ta-chips">{% for c in e.temp %}{{ chip(c) }}{% endfor %}</div>{% else %}<div class="ta-nada">Nenhuma temporária</div>{% endif %}</div>
+                  <div><div class="ta-io-n">Altera no banco</div>
+                    {% if e.grava %}<div class="ta-chips">{% for c in e.grava %}{{ chip(c, true) }}{% endfor %}</div>{% else %}<div class="ta-nada">Nada, só consulta</div>{% endif %}</div>
+                </div>
+              </li>
+              {% endfor %}
+            </ol>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div id="taTabelas" role="tabpanel" aria-labelledby="taAbaTabelas" hidden>
+      <div class="ta-filtros">
+        <input type="search" class="ta-busca" id="taBusca" placeholder="Buscar por nome ou assunto" aria-label="Buscar tabela">
+        <button type="button" class="ta-filtro js-ignore-loading" data-filtro="" aria-pressed="true">Todas</button>
+        {% for c in categorias %}
+        <button type="button" class="ta-filtro js-ignore-loading" data-cat="{{ c.chave }}" data-filtro="{{ c.chave }}" aria-pressed="false">{{ c.nome }}</button>
+        {% endfor %}
+      </div>
+      {% for c in categorias %}{% for t in c.tabelas %}
+      <details class="ta-tab" id="{{ t.ancora }}" data-cat="{{ c.chave }}" data-nome="{{ t.nome }}" data-titulo="{{ t.titulo }}" data-completo="{{ t.nome_completo }}" data-busca="{{ t.busca }}">
+        <summary>
+          <i class="fas {{ c.icone }}"></i>
+          <span><span class="ta-tab-t">{{ t.titulo }}</span><br><span class="ta-tab-c">{{ t.nome_completo }}</span></span>
+          <span class="ta-tab-l" data-linhas>{% if t.temporaria %}só durante a etapa{% endif %}</span>
+          <span class="ta-selo">{{ c.nome }}</span>
+        </summary>
+        <div class="ta-corpo">
+          <dl class="ta-ficha">
+            <dt>O que guarda</dt><dd>{{ t.guarda }}</dd>
+            {% if t.origem %}<dt>Quem alimenta</dt><dd>{{ t.origem }}</dd>{% endif %}
+            <dt>{{ 'Quando é criada' if t.temporaria else 'Quando' }}</dt><dd>{{ t.quando }}</dd>
+            {% if t.temporaria %}<dt>Quando some</dt><dd>No fim da própria etapa. Não fica nada no banco.</dd>{% endif %}
+            <dt>Para que serve</dt><dd>{{ t.uso }}</dd>
+          </dl>
+          {% if t.obs %}<div class="ta-obs"><b>Atenção:</b> {{ t.obs }}</div>{% endif %}
+          {% if t.etapas %}
+          <div class="ta-bloco-n">Onde aparece no fluxo</div>
+          <div class="ta-onde">{% for e in t.etapas %}<button type="button" class="js-ignore-loading" data-ir="{{ e.processo }}" data-numero="{{ e.numero }}">{{ e.nome_processo }}, etapa {{ e.numero }}</button>{% endfor %}</div>
+          {% endif %}
+          <div class="ta-bloco-n">Colunas</div>
+          {% if t.temporaria %}
+          <div class="ta-rolagem"><table class="ta-cols"><thead><tr><th>Coluna</th><th>O que é</th></tr></thead><tbody>
+            {% for nome, desc in t.colunas %}<tr><td>{{ nome }}</td><td>{{ desc }}</td></tr>{% endfor %}
+          </tbody></table></div>
+          {% else %}<div data-colunas>Lendo no SQL Server...</div>{% endif %}
+          {% if t.usos %}
+          <details class="ta-codigo"><summary>Onde está no código ({{ t.usos|length }})</summary>
+            <ul>{% for u in t.usos %}<li>{{ u.arquivo }}, função {{ u.funcao }}</li>{% endfor %}</ul></details>
+          {% endif %}
+        </div>
+      </details>
+      {% endfor %}{% endfor %}
+      <div class="ta-vazio" id="taVazio" hidden>Nenhuma tabela encontrada com esse filtro.</div>
+    </div>
+  </div>
+</div>
+
+<dialog id="taGaveta" aria-labelledby="taGavT">
+  <div class="ta-gav-h" id="taGavH">
+    <div><div class="ta-selo" id="taGavS"></div><div class="ta-gav-t" id="taGavT"></div><div class="ta-gav-c" id="taGavC"></div></div>
+    <button type="button" class="ta-fechar js-ignore-loading" id="taFechar" aria-label="Fechar"><i class="fas fa-times"></i></button>
+  </div>
+  <div class="ta-gav-b" id="taGavB"></div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+  var raiz = document.getElementById('tabelasApp');
+  var gaveta = document.getElementById('taGaveta');
+  var status = document.getElementById('taBanco');
+  var btnAtualizar = document.getElementById('taAtualizar');
+  var cartoes = Array.prototype.slice.call(raiz.querySelectorAll('.ta-tab'));
+  var porNome = {};
+  var filtro = '';
+  cartoes.forEach(function (c) { porNome[c.dataset.nome] = c; });
+
+  function el(tag, classe, texto) {
+    var n = document.createElement(tag);
+    if (classe) { n.className = classe; }
+    if (texto !== undefined && texto !== null) { n.textContent = texto; }
+    return n;
+  }
+
+  // ---------- Abas e processos ----------
+  function mostrarAba(tabelas) {
+    document.getElementById('taFluxo').hidden = tabelas;
+    document.getElementById('taTabelas').hidden = !tabelas;
+    document.getElementById('taAbaFluxo').setAttribute('aria-selected', String(!tabelas));
+    document.getElementById('taAbaTabelas').setAttribute('aria-selected', String(tabelas));
+  }
+  document.getElementById('taAbaFluxo').addEventListener('click', function () { mostrarAba(false); });
+  document.getElementById('taAbaTabelas').addEventListener('click', function () { mostrarAba(true); });
+
+  function mostrarProcesso(id) {
+    raiz.querySelectorAll('.ta-proc').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.proc === id)); });
+    raiz.querySelectorAll('.ta-processo').forEach(function (p) { p.hidden = p.dataset.processo !== id; });
+  }
+  raiz.querySelectorAll('.ta-proc').forEach(function (b) {
+    b.addEventListener('click', function () { mostrarProcesso(b.dataset.proc); });
+  });
+
+  function irParaEtapa(processo, numero) {
+    if (gaveta.open) { gaveta.close(); }
+    mostrarAba(false);
+    mostrarProcesso(processo);
+    raiz.querySelectorAll('.ta-destaque').forEach(function (n) { n.classList.remove('ta-destaque'); });
+    var alvo = document.getElementById('etapa-' + processo + '-' + numero);
+    alvo.classList.add('ta-destaque');
+    alvo.scrollIntoView({ block: 'start' });
+  }
+
+  // ---------- Gaveta: mostra a mesma ficha da lista, sem sair do lugar ----------
+  function abrirTabela(nome) {
+    var c = porNome[nome];
+    if (!c) { return; }
+    document.getElementById('taGavH').dataset.cat = c.dataset.cat;
+    document.getElementById('taGavS').textContent = c.querySelector('.ta-selo').textContent;
+    document.getElementById('taGavT').textContent = c.dataset.titulo;
+    document.getElementById('taGavC').textContent = c.dataset.completo;
+    document.getElementById('taGavB').replaceChildren(c.querySelector('.ta-corpo').cloneNode(true));
+    if (!gaveta.open) { gaveta.showModal(); }
+    gaveta.scrollTop = 0;
+  }
+  document.getElementById('taFechar').addEventListener('click', function () { gaveta.close(); });
+  gaveta.addEventListener('click', function (e) { if (e.target === gaveta) { gaveta.close(); } });
+
+  document.addEventListener('click', function (e) {
+    var abrir = e.target.closest('[data-abrir]');
+    if (abrir) { abrirTabela(abrir.dataset.abrir); return; }
+    var ir = e.target.closest('[data-ir]');
+    if (ir) { irParaEtapa(ir.dataset.ir, ir.dataset.numero); }
+  });
+
+  // ---------- Busca e filtro ----------
+  function semAcento(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  var campo = document.getElementById('taBusca');
+  function filtrar() {
+    var termo = semAcento(campo.value.trim());
+    var visiveis = 0;
+    cartoes.forEach(function (c) {
+      var ok = (!filtro || c.dataset.cat === filtro) && (!termo || semAcento(c.dataset.busca).indexOf(termo) >= 0);
+      c.hidden = !ok;
+      if (ok) { visiveis += 1; }
+    });
+    document.getElementById('taVazio').hidden = visiveis > 0;
+  }
+  campo.addEventListener('input', filtrar);
+  raiz.querySelectorAll('.ta-filtro').forEach(function (b) {
+    b.addEventListener('click', function () {
+      filtro = b.dataset.filtro;
+      raiz.querySelectorAll('.ta-filtro').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+      filtrar();
+    });
+  });
+
+  // ---------- Estrutura ao vivo ----------
+  function tabelaColunas(info) {
+    var caixa = document.createDocumentFragment();
+    var rolagem = el('div', 'ta-rolagem');
+    var tab = el('table', 'ta-cols');
+    var cab = tab.createTHead().insertRow();
+    ['Coluna', 'Tipo', 'Aceita vazio'].forEach(function (t) { cab.appendChild(el('th', '', t)); });
+    var corpo = tab.createTBody();
+    info.colunas.forEach(function (c) {
+      var tr = corpo.insertRow();
+      var td = tr.insertCell();
+      if (c.chave) { var k = el('i', 'fas fa-key'); k.title = 'Chave primária'; td.appendChild(k); }
+      td.appendChild(document.createTextNode(c.nome));
+      tr.insertCell().textContent = c.tipo + (c.automatica ? ' (numeração automática)' : '');
+      tr.insertCell().textContent = c.nulo ? 'Sim' : 'Não';
+    });
+    rolagem.appendChild(tab);
+    caixa.appendChild(rolagem);
+    if (info.criada_em) {
+      caixa.appendChild(el('div', 'ta-datas', info.tipo + ' criada no banco em ' + info.criada_em +
+        '. Última mudança de estrutura em ' + info.alterada_em + '.'));
+    }
+    return caixa;
+  }
+
+  function preencher(dados) {
+    var faltando = 0;
+    Object.keys(dados.tabelas).forEach(function (nome) {
+      var c = porNome[nome];
+      if (!c) { return; }
+      var info = dados.tabelas[nome];
+      var linhas = c.querySelector('[data-linhas]');
+      var alvo = c.querySelector('[data-colunas]');
+      if (!info.existe) {
+        faltando += 1;
+        linhas.textContent = 'não localizada';
+        alvo.textContent = 'Tabela não localizada no banco ' + dados.banco + ', ou o portal não tem permissão para ver a estrutura dela.';
+        return;
+      }
+      linhas.textContent = info.linhas === null ? info.tipo : info.linhas.toLocaleString('pt-BR') + (info.linhas === 1 ? ' linha' : ' linhas');
+      alvo.replaceChildren(tabelaColunas(info));
+    });
+    status.textContent = 'Estrutura lida do banco ' + dados.banco + ' em ' + dados.lido_em +
+      (faltando ? '. Não localizadas: ' + faltando + '.' : '.');
+  }
+
+  function falhou(mensagem) {
+    status.textContent = mensagem;
+    raiz.querySelectorAll('[data-colunas]').forEach(function (n) { n.textContent = 'Estrutura indisponível no momento.'; });
+  }
+
+  function carregar(atualizar) {
+    btnAtualizar.hidden = true;
+    status.textContent = 'Lendo a estrutura no SQL Server...';
+    fetch(raiz.dataset.url + (atualizar ? '?atualizar=1' : ''), { headers: { 'X-Silent-Request': 'true' } })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, corpo: j }; }); })
+      .then(function (r) { if (r.ok) { preencher(r.corpo); } else { falhou(r.corpo.erro); } })
+      .catch(function () { falhou('Não foi possível ler a estrutura no SQL Server agora.'); })
+      .then(function () { btnAtualizar.hidden = false; });
+  }
+  btnAtualizar.addEventListener('click', function () { carregar(true); });
+  carregar(false);
+})();
+</script>
+{% endblock %}

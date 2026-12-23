@@ -216,6 +216,10 @@ def create_app():
     from app.routes.modelagem_dados_routes import modelagem_dados_bp
     app.register_blueprint(modelagem_dados_bp)
 
+    # Tabelas de cada aplicativo (botão "Tabelas" dentro dos aplicativos)
+    from app.routes.tabelas_aplicativo_routes import tabelas_aplicativo_bp
+    app.register_blueprint(tabelas_aplicativo_bp)
+
     from app.routes.analise_financeira_pf_routes import analise_financeira_pf_bp
     app.register_blueprint(analise_financeira_pf_bp)
 

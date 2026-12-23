@@ -1,0 +1,289 @@
+# -*- coding: utf-8 -*-
+"""
+Motor das páginas de tabelas por aplicativo. Junta três fontes:
+
+  1) DOC do aplicativo   -> explicação, categoria e ordem do processo;
+  2) código do aplicativo -> onde cada tabela é usada e se falta explicar alguma;
+  3) SQL Server          -> colunas, tipos, chaves, linhas e datas, ao vivo.
+
+Só consulta o catálogo do banco (sys.*); não lê o conteúdo das tabelas.
+
+Compatível com Python 3.9 e 3.12.
+"""
+
+import ast
+import logging
+import os
+import re
+import threading
+import time
+from collections import OrderedDict
+from datetime import datetime
+
+from app import db
+from app.utils.modelagem_dados import (_executar_em_lotes, _info_banco, _ler_estrutura_banco,
+                                       _tipo_sql)
+
+logger = logging.getLogger(__name__)
+
+SCHEMA_PADRAO = 'BDG'
+TTL_ESTRUTURA_SEG = 5 * 60
+
+CATEGORIAS = OrderedDict([
+    ('ENTRADA', {'nome': 'Entrada de dados', 'icone': 'fa-sign-in-alt',
+                 'descricao': 'Chegam prontas de outros sistemas ou cargas. O aplicativo só lê.'}),
+    ('CADASTRO', {'nome': 'Cadastro', 'icone': 'fa-keyboard',
+                  'descricao': 'Dados digitados nas telas do aplicativo.'}),
+    ('PARAMETRO', {'nome': 'Parâmetros', 'icone': 'fa-sliders-h',
+                   'descricao': 'Regras, percentuais e listas que orientam o cálculo.'}),
+    ('TRANSICAO', {'nome': 'Transição', 'icone': 'fa-exchange-alt',
+                   'descricao': 'Existem sempre no banco, mas são esvaziadas e refeitas a cada execução.'}),
+    ('TEMP', {'nome': 'Temporárias', 'icone': 'fa-hourglass-half',
+              'descricao': 'Nomes com #. São criadas no meio da etapa e somem quando ela termina.'}),
+    ('RESULTADO', {'nome': 'Resultado', 'icone': 'fa-flag-checkered',
+                   'descricao': 'O que o processo entrega e as telas e relatórios mostram.'}),
+    ('APOIO', {'nome': 'Apoio', 'icone': 'fa-life-ring',
+               'descricao': 'Tabelas de outras partes do portal ou de uso pontual.'}),
+])
+
+OPERACOES = {
+    'grava': 'Grava', 'atualiza': 'Atualiza', 'apaga': 'Apaga linhas', 'esvazia': 'Esvazia',
+}
+
+_RE_TABELA = re.compile(r'\[?\b(?:BDG|DEV)\]?\s*\.\s*\[?([A-Za-z]\w*)\]?', re.IGNORECASE)
+_RE_TEMP_CRIADA = re.compile(r'(?:\bINTO|\bCREATE\s+TABLE)\s+(#{1,2}[A-Za-z]\w+)', re.IGNORECASE)
+_RE_COMENTARIO_SQL = re.compile(r'--[^\n]*')
+
+_lock = threading.Lock()
+_cache_codigo = {}
+_cache_estrutura = {}
+
+
+# =====================================================================
+# 2) Código do aplicativo
+# =====================================================================
+
+def _raiz_projeto():
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _classes_dos_models():
+    """{'NomeDaClasse': 'NOME_DA_TABELA'} dos models que o portal carregou."""
+    classes = {}
+    for mapper in db.Model.registry.mappers:
+        tabela = getattr(mapper, 'local_table', None)
+        if tabela is not None and hasattr(tabela, 'name'):
+            classes[mapper.class_.__name__] = tabela.name
+    return classes
+
+
+def _ids_docstrings(arvore):
+    ids = set()
+    for no in ast.walk(arvore):
+        if isinstance(no, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and no.body:
+            primeiro = no.body[0]
+            if isinstance(primeiro, ast.Expr) and isinstance(primeiro.value, ast.Constant):
+                ids.add(id(primeiro.value))
+    return ids
+
+
+def _funcoes_do_arquivo(arvore):
+    """Funções de primeiro nível e métodos de classe (as internas ficam na função de fora)."""
+    for no in arvore.body:
+        if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield no
+        elif isinstance(no, ast.ClassDef):
+            for sub in no.body:
+                if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    yield sub
+
+
+def _varrer_codigo(doc):
+    """
+    Procura nos arquivos do aplicativo as tabelas citadas em SQL, os models usados
+    e as temporárias criadas. Devolve {NOME_MAIUSCULO: {'nome', 'usos': [...]}}.
+    """
+    raiz = _raiz_projeto()
+    caminhos = [(rel, os.path.join(raiz, *rel.split('/'))) for rel in doc['arquivos']]
+    assinatura = tuple(os.path.getmtime(c) if os.path.exists(c) else 0 for _, c in caminhos)
+    guardado = _cache_codigo.get(doc['chave'])
+    if guardado and guardado[0] == assinatura:
+        return guardado[1]
+
+    classes = _classes_dos_models()
+    achados = {}
+
+    def _anotar(nome, arquivo, funcao):
+        reg = achados.setdefault(nome.upper(), {'nome': nome, 'usos': []})
+        uso = {'arquivo': arquivo, 'funcao': funcao}
+        if uso not in reg['usos']:
+            reg['usos'].append(uso)
+
+    for relativo, caminho in caminhos:
+        try:
+            with open(caminho, 'r', encoding='utf-8') as arq:
+                arvore = ast.parse(arq.read())
+        except Exception as erro:
+            logger.warning('Tabelas do aplicativo: não foi possível ler %s: %s', relativo, erro)
+            continue
+        docstrings = _ids_docstrings(arvore)
+        for funcao in _funcoes_do_arquivo(arvore):
+            for no in ast.walk(funcao):
+                if isinstance(no, ast.Name) and no.id in classes:
+                    _anotar(classes[no.id], relativo, funcao.name)
+                elif isinstance(no, ast.Constant) and isinstance(no.value, str) and id(no) not in docstrings:
+                    sql = _RE_COMENTARIO_SQL.sub('', no.value)
+                    for m in _RE_TABELA.finditer(sql):
+                        _anotar(m.group(1), relativo, funcao.name)
+                    for m in _RE_TEMP_CRIADA.finditer(sql):
+                        _anotar(m.group(1), relativo, funcao.name)
+
+    _cache_codigo[doc['chave']] = (assinatura, achados)
+    return achados
+
+
+# =====================================================================
+# Montagem da página
+# =====================================================================
+
+def _ancora(nome):
+    return 't-' + re.sub(r'[^A-Za-z0-9_]', 'x', nome)
+
+
+def montar_pagina(doc):
+    """Tudo o que o template precisa, já cruzado (sem consultar o banco)."""
+    codigo = _varrer_codigo(doc)
+    tabelas = OrderedDict()
+
+    for t in doc['tabelas']:
+        schema = t.get('schema', SCHEMA_PADRAO)
+        tabelas[t['nome']] = dict(t, temporaria=False, nome_completo='{}.{}'.format(schema, t['nome']))
+    for t in doc['temporarias']:
+        tabelas[t['nome']] = dict(t, temporaria=True, categoria='TEMP', nome_completo=t['nome'])
+
+    for nome, t in tabelas.items():
+        t['ancora'] = _ancora(nome)
+        t['etapas'] = []
+        t['usos'] = codigo.get(nome.upper(), {}).get('usos', [])
+        t['busca'] = ' '.join([t['nome'], t['titulo'], t['guarda'], t['uso']]).lower()
+
+    def _chip(nome, operacao=None):
+        t = tabelas[nome]
+        return {'nome': nome, 'titulo': t['titulo'], 'categoria': t['categoria'], 'ancora': t['ancora'],
+                'operacao': operacao, 'rotulo_operacao': OPERACOES.get(operacao, '')}
+
+    processos = []
+    for p in doc['processos']:
+        etapas = []
+        for numero, e in enumerate(p['etapas'], 1):
+            for nome in OrderedDict.fromkeys(e.get('le', []) + e.get('temp', [])
+                                             + [g[0] for g in e.get('grava', [])]):
+                tabelas[nome]['etapas'].append({'processo': p['id'], 'nome_processo': p['nome'],
+                                                'numero': numero, 'titulo': e['titulo']})
+            etapas.append({
+                'numero': numero, 'titulo': e['titulo'], 'texto': e['texto'], 'funcao': e.get('funcao'),
+                'le': [_chip(n) for n in e.get('le', [])],
+                'temp': [_chip(n) for n in e.get('temp', [])],
+                'grava': [_chip(n, op) for n, op in e.get('grava', [])],
+            })
+        processos.append(dict(p, etapas=etapas))
+
+    categorias = []
+    for chave, cat in CATEGORIAS.items():
+        itens = [t for t in tabelas.values() if t['categoria'] == chave]
+        if itens:
+            categorias.append(dict(cat, chave=chave, tabelas=itens, total=len(itens)))
+
+    documentadas = set(n.upper() for n in tabelas)
+    return {
+        'categorias': categorias,
+        'processos': processos,
+        'total_fixas': len(doc['tabelas']),
+        'total_temporarias': len(doc['temporarias']),
+        'conferencia': {
+            'citadas': len(codigo),
+            'sem_explicacao': sorted(r['nome'] for n, r in codigo.items() if n not in documentadas),
+            'arquivos': len(doc['arquivos']),
+        },
+    }
+
+
+# =====================================================================
+# 3) Estrutura ao vivo no SQL Server
+# =====================================================================
+
+def _data(valor):
+    return valor.strftime('%d/%m/%Y') if valor else None
+
+
+def _ler_linhas_e_datas(conn, ids):
+    """Linhas (contagem do catálogo) e datas de criação/alteração. É um complemento:
+    se o usuário do banco não enxergar, a página continua com as colunas."""
+    try:
+        linhas = _executar_em_lotes(conn, """
+            SELECT o.object_id AS OBJECT_ID, o.create_date AS CRIADA, o.modify_date AS ALTERADA,
+                   (SELECT SUM(p.rows) FROM sys.partitions p
+                     WHERE p.object_id = o.object_id AND p.index_id IN (0, 1)) AS LINHAS
+              FROM sys.objects o
+             WHERE o.object_id IN :ids
+        """, 'ids', ids)
+        return dict((int(r['OBJECT_ID']), r) for r in linhas)
+    except Exception as erro:
+        logger.warning('Tabelas do aplicativo: linhas/datas indisponíveis: %s', erro)
+        return {}
+
+
+def obter_estrutura(doc, forcar=False):
+    """{'banco', 'lido_em', 'tabelas': {nome: {...}}} das tabelas fixas do aplicativo."""
+    chave = doc['chave']
+    with _lock:
+        guardado = _cache_estrutura.get(chave)
+        if guardado and not forcar and time.time() - guardado[0] < TTL_ESTRUTURA_SEG:
+            return guardado[1]
+
+    # (SCHEMA, NOME) em maiúsculas -> nome usado na documentação
+    pedidas = dict(((t.get('schema', SCHEMA_PADRAO).upper(), t['nome'].upper()), t['nome'])
+                   for t in doc['tabelas'])
+
+    with db.engine.connect() as conn:
+        banco = _info_banco(conn)[0]
+        dados = _ler_estrutura_banco(conn, '', sorted(set(t['nome'] for t in doc['tabelas'])))
+        por_id = {}
+        for o in dados['objetos']:
+            nome = pedidas.get((o['SCHEMA_NOME'].upper(), o['NOME'].upper()))
+            if nome:
+                por_id[int(o['OBJECT_ID'])] = (nome, (o['TIPO'] or '').strip())
+        extras = _ler_linhas_e_datas(conn, sorted(por_id)) if por_id else {}
+
+    chaves = set((int(k['OBJECT_ID']), k['COLUNA']) for k in dados['chaves']
+                 if (k['TIPO'] or '').strip() == 'PK')
+
+    tabelas = dict((nome, {'existe': False, 'colunas': []}) for nome in pedidas.values())
+    for id_obj, (nome, tipo) in por_id.items():
+        extra = extras.get(id_obj) or {}
+        eh_view = tipo == 'V'
+        linhas = extra.get('LINHAS')
+        tabelas[nome] = {
+            'existe': True,
+            'tipo': 'View' if eh_view else 'Tabela',
+            'linhas': None if eh_view or linhas is None else int(linhas),
+            'criada_em': _data(extra.get('CRIADA')),
+            'alterada_em': _data(extra.get('ALTERADA')),
+            'colunas': [],
+        }
+    for c in sorted(dados['colunas'], key=lambda x: (x['OBJECT_ID'], x['COLUMN_ID'])):
+        id_obj = int(c['OBJECT_ID'])
+        if id_obj not in por_id:
+            continue
+        tabelas[por_id[id_obj][0]]['colunas'].append({
+            'nome': c['NOME'],
+            'tipo': _tipo_sql(c['TIPO'], c['MAX_LEN'], c['PRECISAO'], c['ESCALA']),
+            'nulo': bool(c['NULO']),
+            'chave': (id_obj, c['NOME']) in chaves,
+            'automatica': bool(c['IDENTIDADE']),
+        })
+
+    resultado = {'banco': banco, 'lido_em': datetime.now().strftime('%d/%m/%Y às %H:%M'), 'tabelas': tabelas}
+    with _lock:
+        _cache_estrutura[chave] = (time.time(), resultado)
+    return resultado
