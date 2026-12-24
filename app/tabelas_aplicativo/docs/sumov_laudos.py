@@ -14,7 +14,7 @@ DOC = {
     'icone': 'fa-file-signature',
     'endpoint_voltar': 'sumov.vencimento_laudos',
     'resumo': (
-        'Calcula quando vence o laudo de cada imóvel não vendido e avisa quais estão vencidos ou perto de vencer.'
+        'Calcula quando vence o laudo de cada imóvel, menos os vendidos, excluídos e cancelados, e avisa quais estão vencidos ou perto de vencer.'
     ),
     'nota_sem_temporarias': (
         'Este subaplicativo não usa tabelas temporárias nem de transição: ele lê uma tabela pronta e calcula o vencimento '
@@ -36,7 +36,7 @@ DOC = {
             'origem': 'Carga do RM/TOTVS. O portal só lê.',
             'quando': 'Ao abrir a tela, filtrar ou exportar. No menu da SUMOV, no máximo uma vez a cada 10 minutos.',
             'uso': 'Fornece o imóvel, a situação, a DT_LAUDO e o VR_TABELA_PRECO usados no cálculo.',
-            'obs': 'Imóveis com situação começando por VENDIDO ou sem situação ficam de fora.',
+            'obs': 'Imóveis com situação começando por VENDIDO, EXCLUÍDO ou CANCELADO, ou sem situação, ficam de fora.',
         },
 
         # ---------------- Apoio ----------------
@@ -58,7 +58,7 @@ DOC = {
             'etapas': [
                 {
                     'titulo': 'Buscar os imóveis', 'funcao': 'buscar_laudos',
-                    'texto': 'Lê imóvel, situação, data do laudo e valor de tabela dos imóveis não vendidos.',
+                    'texto': 'Lê imóvel, situação, data do laudo e valor de tabela dos imóveis, sem os vendidos, excluídos e cancelados.',
                     'le': ['MOV_TB020_IMOVEIS_RM_TOTVS'],
                 },
                 {

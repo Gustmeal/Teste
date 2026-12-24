@@ -3,7 +3,8 @@
 app/utils/laudos.py
 Vencimento de Laudos (SUMOV): consulta, regra de validade, filtros e Excel.
 
-Fonte: BDG.MOV_TB020_IMOVEIS_RM_TOTVS (somente leitura), sem os imóveis vendidos.
+Fonte: BDG.MOV_TB020_IMOVEIS_RM_TOTVS (somente leitura), sem os imóveis vendidos,
+excluídos e cancelados.
 
 Regra da validade, contada a partir da DT_LAUDO:
     VR_TABELA_PRECO acima de LIMITE_VALOR  -> ANOS_ACIMA anos
@@ -153,6 +154,8 @@ def buscar_laudos(hoje=None):
                [VR_TABELA_PRECO]
           FROM [BDG].[MOV_TB020_IMOVEIS_RM_TOTVS] A
          WHERE [DSC_SITUACAO] NOT LIKE 'VENDIDO%'
+           AND [DSC_SITUACAO] NOT LIKE 'EXCLU%'
+           AND [DSC_SITUACAO] NOT LIKE 'CANCELAD%'
     """)).fetchall()
     return [_montar(r[0], r[1], r[2], r[3], hoje) for r in linhas]
 

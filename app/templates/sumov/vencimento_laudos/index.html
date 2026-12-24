@@ -142,7 +142,7 @@
                 {% elif mes %}{{ mes|mil }} {{ 'laudo vence' if mes == 1 else 'laudos vencem' }} em até 1 mês
                 {% else %}Nenhum laudo vencido nem a vencer em 1 mês{% endif %}
             </strong>
-            <p class="vl-nota">{{ resumo.total|mil }} {{ 'imóvel não vendido' if resumo.total == 1 else 'imóveis não vendidos' }}{% if args_cadastro %} com os filtros escolhidos{% endif %}.</p>
+            <p class="vl-nota">{{ resumo.total|mil }} {{ 'imóvel' if resumo.total == 1 else 'imóveis' }}{% if args_cadastro %} com os filtros escolhidos{% endif %}, sem contar vendidos, excluídos e cancelados.</p>
             {% if resumo.total %}
             <div class="vl-barra" aria-hidden="true">
                 {% for d in resumo.distribuicao %}<span style="--f:{{ faixas[d.faixa].cor }};flex:{{ d.pct }} 1 0" title="{{ faixas[d.faixa].rotulo }}: {{ d.qtde|mil }}"></span>{% endfor %}
