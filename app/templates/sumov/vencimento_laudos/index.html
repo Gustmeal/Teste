@@ -43,6 +43,11 @@
     .vl-legenda b { color:var(--vl-tx); }
     .vl-legenda i { display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--f); margin-right:.35rem; }
 
+    .vl-estoque { flex:none; align-self:stretch; display:flex; flex-direction:column; justify-content:center; border-left:1px solid var(--vl-ln); padding-left:1.4rem; }
+    .vl-estoque strong { font-size:1.75rem; line-height:1.3; white-space:nowrap; }
+    .vl-estoque span { font-size:.88rem; color:var(--vl-sv); } .vl-estoque span:first-child { font-weight:600; color:var(--vl-tx); }
+    .vl-estoque i { color:var(--vl-az); }
+
     /* Régua de prazos */
     .vl-prazos { display:grid; grid-template-columns:repeat(6,1fr); gap:.7rem; margin-bottom:1.1rem; }
     .vl-prazo { display:block; background:var(--vl-sup); border:1px solid var(--vl-ln); border-top:6px solid var(--f); border-radius:12px;
@@ -96,7 +101,8 @@
     .vl-vazio { text-align:center; padding:2.2rem 1rem; color:var(--vl-sv); }
     .vl-paginas { display:flex; justify-content:center; align-items:center; gap:.8rem; margin-top:1rem; }
 
-    @media (max-width:991px) { .vl-prazos { grid-template-columns:repeat(3,1fr); } .vl-filtros { grid-template-columns:repeat(2,1fr); } .vl-duas { grid-template-columns:minmax(0,1fr); gap:0; }
+    @media (max-width:991px) { .vl-alerta { flex-wrap:wrap; } .vl-estoque { flex:1 0 100%; border-left:0; border-top:1px solid var(--vl-ln); padding:.9rem 0 0; }
+        .vl-prazos { grid-template-columns:repeat(3,1fr); } .vl-filtros { grid-template-columns:repeat(2,1fr); } .vl-duas { grid-template-columns:minmax(0,1fr); gap:0; }
         .vl-criterio { grid-template-columns:repeat(2,minmax(0,1fr)); } .vl-criterio-tit { grid-column:1 / -1; } }
     @media (max-width:575px) { .vl-criterio { grid-template-columns:minmax(0,1fr); } .vl-prazos { grid-template-columns:repeat(2,1fr); } .vl-filtros { grid-template-columns:1fr; }
         .vl-meses { grid-template-columns:repeat(6,1fr); height:auto; } .vl-mes { min-height:140px; } .vl-alerta { align-items:flex-start; } }
@@ -151,6 +157,11 @@
                 {% for d in resumo.distribuicao %}<span style="--f:{{ faixas[d.faixa].cor }}"><i></i>{{ faixas[d.faixa].rotulo }} <b>{{ d.qtde|mil }}</b></span>{% endfor %}
             </div>
             {% endif %}
+        </div>
+        <div class="vl-estoque">
+            <span><i class="fas fa-warehouse me-2" aria-hidden="true"></i>Total em estoque</span>
+            <strong>{{ estoque.qtde|mil }} {{ 'imóvel' if estoque.qtde == 1 else 'imóveis' }}</strong>
+            <span>{{ estoque.valor }} em valor de tabela</span>
         </div>
     </section>
 

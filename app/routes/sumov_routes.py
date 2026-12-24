@@ -7368,6 +7368,7 @@ def vencimento_laudos():
         'sumov/vencimento_laudos/index.html',
         itens=itens[inicio:inicio + LAUDOS_POR_PAGINA], total_filtrado=len(itens), inicio=inicio,
         pagina=pagina, paginas=paginas, resumo=calc.resumir(base), erro=erro,
+        estoque=calc.total_estoque(todos),      # sempre o estoque inteiro, sem os filtros da tela
         situacoes=sorted(set(x['situacao'] for x in todos if x['situacao'])),
         filtros=filtros, args=args, args_cadastro=args_cadastro,
         faixas=calc.FAIXAS, prazos=calc.PRAZOS,

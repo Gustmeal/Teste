@@ -302,6 +302,12 @@ def resumir(laudos, hoje=None):
                              for c in FAIXAS if por_faixa[c]]}
 
 
+def total_estoque(laudos):
+    """Quantidade de imóveis e soma do valor de tabela (quem está sem valor não entra na soma)."""
+    return {'qtde': len(laudos),
+            'valor': moeda(sum((x['valor'] for x in laudos if x['valor'] is not None), Decimal('0')))}
+
+
 def alerta_menu():
     """Vencidos e a vencer em 1 mês para o selo do menu da SUMOV (cache de 10 minutos).
     Nunca lança erro: se a consulta falhar, o menu abre sem o selo."""
